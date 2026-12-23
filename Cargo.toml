@@ -1,0 +1,77 @@
+[package]
+name = "m365-mcp"
+version = "0.16.0"
+edition = "2024"
+rust-version = "1.93"
+description = "Remote MCP server exposing Microsoft 365 mail and calendars through Microsoft Graph"
+license = "MIT"
+repository = "https://github.com/take-back-control/m365-mcp"
+homepage = "https://github.com/take-back-control/m365-mcp"
+publish = false
+
+[dependencies]
+anyhow = "1.0"
+axum = "0.7"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+futures = { version = "0.3", default-features = false }
+hex = "0.4"
+http = "1"
+# Only for `LengthLimitError`, to tell an over-limit body from a broken one.
+http-body-util = "0.1"
+httpdate = "1"
+# `aws_lc_rs`: the `rust_crypto` backend needs the `rsa` crate, which has an
+# unfixed advisory (RUSTSEC-2023-0071).
+jsonwebtoken = { version = "10.3", features = ["aws_lc_rs"] }
+pdf-extract = "0.12"
+percent-encoding = "2.3"
+quick-xml = { version = "0.42", features = ["escape-html"] }
+rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rmcp = { version = "=3.9.0", features = ["transport-streamable-http-server"] }
+# rmcp declares its proc-macro dependency with a semver range; pin the
+# matching macro release so a newer incompatible macro cannot be selected.
+rmcp-macros = "=3.9.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# One crate, for one job: keying the introspection cache by a digest instead
+# of by the bearer itself, so a live credential is not sitting in a
+# process-wide map for a minute waiting for a heap dump or a future Debug.
+sha2 = "0.10"
+tokio = { version = "1.41", features = ["macros", "rt-multi-thread", "signal", "net", "sync", "time", "process", "io-util"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+url = "2.5"
+zip = { version = "9.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+# Signs a test token; already in the tree through jsonwebtoken.
+aws-lc-rs = "1"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[profile.dev]
+opt-level = 0
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "warn"
+unimplemented = "warn"
+todo = "warn"
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[lints.rust]
+unsafe_code = "forbid"

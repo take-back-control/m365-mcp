@@ -1,0 +1,2 @@
+# Product names, not code; ".." keeps clippy's default list.
+doc-valid-idents = ["SharePoint", "OneDrive", "PowerPoint", "OpenDocument", "OOXML", "WordprocessingML", "DrawingML", ".."]
