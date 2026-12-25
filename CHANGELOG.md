@@ -18,6 +18,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- The server is compiled for speed instead of size, so requests need less computing time and the program is larger.
 - `get_message` returns a long body in windows of 40,000 characters (`text_offset`, `textNextOffset`).
 - `list_mail_folders` and `list_attachments` say in `complete` whether anything is missing.
 - Later text windows of `sharepoint_read_file` come from memory for two minutes instead of downloading and reading the file again.

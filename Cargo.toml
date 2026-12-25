@@ -51,7 +51,7 @@ zip = { version = "9.2", default-features = false, features = ["deflate-flate2-z
 aws-lc-rs = "1"
 
 [profile.release]
-opt-level = "z"
+opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
