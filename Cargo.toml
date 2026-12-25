@@ -1,6 +1,6 @@
 [package]
 name = "m365-mcp"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 rust-version = "1.93"
 description = "Remote MCP server exposing Microsoft 365 mail and calendars through Microsoft Graph"

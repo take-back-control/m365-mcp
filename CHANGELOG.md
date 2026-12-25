@@ -2,7 +2,7 @@
 
 All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.17.0] - 2026-12-25
 
 ### Security
 
