@@ -43,6 +43,8 @@ use rmcp::model::{CallToolResult, ContentBlock, ResourceContents};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::extract::Extracted;
+
 /// The largest file still returned inline as `contentBase64`, in decoded
 /// bytes. rmcp emits `structuredContent` and a text copy of it, so the event
 /// carries the base64 twice: 2 × 4/3 × 256 KiB is about 683 KiB, which leaves
@@ -79,6 +81,8 @@ pub struct Fetched {
     pub declared_size: Value,
     pub bytes: Vec<u8>,
     pub sha256: String,
+    /// The text extracted from a document, held for its following windows.
+    pub extracted: Option<Arc<Extracted>>,
 }
 
 impl Fetched {
@@ -107,7 +111,13 @@ impl Fetched {
             declared_size: Value::Null,
             sha256: hex::encode(Sha256::digest(&bytes)),
             bytes,
+            extracted: None,
         }
+    }
+
+    /// The bytes this file takes in the cache.
+    fn held_bytes(&self) -> usize {
+        self.bytes.len() + self.extracted.as_ref().map_or(0, |held| held.text.len())
     }
 
     pub fn parts(&self) -> usize {
@@ -175,14 +185,14 @@ impl PartCache {
     }
 
     pub fn put(&self, key: String, file: Arc<Fetched>) {
-        let size = file.bytes.len();
+        let size = file.held_bytes();
         if size > self.capacity {
             return;
         }
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         Self::expire(&mut inner, self.ttl);
         if let Some(old) = inner.entries.remove(&key) {
-            inner.total -= old.file.bytes.len();
+            inner.total -= old.file.held_bytes();
             inner.order.retain(|queued| queued != &key);
         }
         while inner.total + size > self.capacity {
@@ -190,7 +200,7 @@ impl PartCache {
                 break;
             };
             if let Some(old) = inner.entries.remove(&oldest) {
-                inner.total -= old.file.bytes.len();
+                inner.total -= old.file.held_bytes();
             }
         }
         inner.total += size;
@@ -216,7 +226,7 @@ impl PartCache {
             if let Some(key) = inner.order.pop_front()
                 && let Some(old) = inner.entries.remove(&key)
             {
-                inner.total -= old.file.bytes.len();
+                inner.total -= old.file.held_bytes();
             }
         }
     }

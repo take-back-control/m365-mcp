@@ -15,6 +15,7 @@
 //! per event, what it found or why not, so "no transcript" is never confused
 //! with "not looked" or "not reachable".
 
+use futures::{StreamExt, TryStreamExt};
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::service::{RequestContext, RoleServer};
@@ -26,8 +27,8 @@ use crate::delegate::{refuse, write_error};
 use crate::family::Family;
 use crate::graph::GraphError;
 use crate::mcp::{
-    M365McpService, binding, bounded_top, field, map_graph_error, query, structured,
-    token_from_ctx, top_note, with_note,
+    CONCURRENT_READS, M365McpService, binding, bounded_top, field, map_graph_error, query,
+    structured, token_from_ctx, top_note, with_note,
 };
 use crate::meetings::{
     MAX_ARTIFACT_TOP, artifact_request, find_meeting_request, meeting_id, meeting_path,
@@ -185,10 +186,14 @@ impl M365McpService {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        let mut items = Vec::with_capacity(events.len());
-        for event in &events {
-            items.push(self.transcripts_for(&ctx, event, now).await?);
-        }
+        let walks: Vec<_> = events
+            .iter()
+            .map(|event| self.transcripts_for(&ctx, event, now))
+            .collect();
+        let items = futures::stream::iter(walks)
+            .buffered(CONCURRENT_READS)
+            .try_collect()
+            .await?;
         page["items"] = Value::Array(items);
         page["window"] = json!({ "start": start, "end": end });
         structured(self.hand_out(

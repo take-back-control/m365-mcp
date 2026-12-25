@@ -2303,6 +2303,98 @@ pub mod tests {
         assert!(note.contains("more messages matched"), "{note}");
     }
 
+    /// Folders are read one level at a time and in pages, and each page says
+    /// whether there is more.
+    #[tokio::test]
+    async fn mail_folders_are_listed_below_a_parent_and_page_to_the_end() {
+        let graph = graph(vec![
+            (
+                200,
+                json!({
+                    "value": [{"id": "AAMk/F1=", "displayName": "Alpha", "childFolderCount": 2}],
+                    "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/mailFolders('AAMk%2FP=')/childFolders?$top=1&$skip=1",
+                }),
+            ),
+            (200, json!({"value": [{"id": "F2", "displayName": "Beta"}]})),
+        ])
+        .await;
+        let session = session(&graph).await;
+        let first = session
+            .expect("list_mail_folders", json!({"parent": "AAMk/P=", "top": 1}))
+            .await;
+        assert_eq!(first["items"][0]["children"], json!(2));
+        assert_eq!(first["complete"], json!(false), "{first}");
+        let second = session
+            .expect(
+                "list_mail_folders",
+                json!({"parent": "AAMk/P=", "next_link": first["next_link"]}),
+            )
+            .await;
+        assert_eq!(second["complete"], json!(true), "{second}");
+        let seen = graph.seen();
+        let path = "/v1.0/me/mailFolders/AAMk%2FP%3D/childFolders";
+        assert!(seen[0].ends_with(&format!("{path}?%24top=1")), "{seen:?}");
+        assert!(
+            seen[1].ends_with(&format!("{path}?$top=1&$skip=1")),
+            "{seen:?}"
+        );
+        assert!(
+            session
+                .call(
+                    "list_mail_folders",
+                    json!({"next_link": first["next_link"]})
+                )
+                .await
+                .is_err(),
+            "a handle continues only its own parent"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_incomplete_attachment_list_says_so() {
+        for (more, complete) in [(json!(null), true), (json!("https://x.example"), false)] {
+            let graph = graph(vec![(
+                200,
+                json!({"value": [{"id": "a1", "name": "a"}], "@odata.nextLink": more}),
+            )])
+            .await;
+            let out = session(&graph)
+                .await
+                .expect("list_attachments", json!({"message_id": "m1"}))
+                .await;
+            assert_eq!(out["complete"], json!(complete));
+            assert_eq!(out["items"][0]["id"], json!("a1"));
+        }
+    }
+
+    /// A body longer than one window is read to its end, and never cut
+    /// without saying so.
+    #[tokio::test]
+    async fn a_long_mail_body_is_read_in_windows() {
+        let body: String = ('a'..='z').cycle().take(90_000).collect();
+        let graph = graph(vec![(
+            200,
+            json!({"id": "m1", "body": {"contentType": "text", "content": body}}),
+        )])
+        .await;
+        let session = session(&graph).await;
+        let mut offset = json!(0);
+        let mut read = String::new();
+        for truncated in [true, true, false] {
+            let out = session
+                .expect("get_message", json!({"id": "m1", "text_offset": offset}))
+                .await;
+            assert_eq!(out["bodyTruncated"], json!(truncated));
+            assert_eq!(out["textTotalChars"], json!(90_000));
+            let shown = out["body"].as_str().unwrap();
+            let start = shown.find('>').unwrap() + 1;
+            read.push_str(&shown[start..shown.rfind("</").unwrap()]);
+            offset = out["textNextOffset"].clone();
+        }
+        assert_eq!(offset, Value::Null);
+        assert_eq!(read, body);
+    }
+
     /// The other mailbox tools share the clamp; one call each proves the call
     /// site uses it rather than a helper test proving the helper does.
     #[tokio::test]

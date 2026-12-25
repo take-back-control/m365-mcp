@@ -197,7 +197,7 @@ pub async fn authorize(State(state): State<OAuthProxyState>, RawQuery(raw): RawQ
     let Some(client_id) = cfg.client_id.as_ref() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            "M365_MCP_CLIENT_ID is not set. Create the Entra app using the README click-path and restart.\n",
+            "M365_MCP_CLIENT_ID is not set. Create the Entra app as docs/setup.md describes and restart.\n",
         )
             .into_response();
     };

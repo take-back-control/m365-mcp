@@ -1254,3 +1254,54 @@ async fn a_chat_past_the_page_limit_is_held_and_says_so() {
         "the held chat is read again from since: {floor}"
     );
 }
+
+/// One call reads 100 channels of a tenant; the next one starts with those it
+/// left out, and only then is the answer whole.
+#[tokio::test]
+async fn channels_over_the_cap_are_said_and_read_by_the_next_call() {
+    let stub = stub(Arc::new(|seen: &Seen| {
+        if seen.target.starts_with("/v1.0/me/chats?") {
+            return (200, json!({"value": []}));
+        }
+        if seen.target == "/v1.0/me/joinedTeams" {
+            return (
+                200,
+                json!({"value": [{"id": TEAM, "displayName": "Board"}]}),
+            );
+        }
+        let answer = |url: &str| {
+            if url.starts_with(&format!("/teams/{TEAM}/channels?")) {
+                let channels: Vec<Value> = (0..120)
+                    .map(|n| json!({"id": format!("19:c{n:03}@thread.tacv2"), "displayName": "C"}))
+                    .collect();
+                return (200, json!({ "value": channels }), json!({}));
+            }
+            let items = if url.contains("19:c119@") {
+                json!([message("1", -10, -10, "<p>In the last channel</p>")])
+            } else {
+                json!([])
+            };
+            let path = url.split('?').next().unwrap();
+            let delta = format!("https://graph.microsoft.com/v1.0{path}?$deltatoken=abc");
+            (
+                200,
+                json!({"value": items, "@odata.deltaLink": delta}),
+                json!({}),
+            )
+        };
+        (200, batch_answer(seen, answer))
+    }))
+    .await;
+    let session = home_session(&stub).await;
+    let mut arguments = json!({"since": since_hours(1)});
+    let first = session.expect("teams_digest", arguments.clone()).await;
+    assert_eq!(first["returnedMessages"], 0);
+    assert_eq!(first["truncated"], true, "{first}");
+    assert_eq!(first["tenants"][0]["coverage"]["channelsNotScanned"], 20);
+    assert!(first["note"].as_str().unwrap().contains("20 channels"));
+
+    arguments["cursors"] = first["cursors"].clone();
+    let second = session.expect("teams_digest", arguments).await;
+    assert_eq!(second["returnedMessages"], 1, "{second}");
+    assert_eq!(second["truncated"], false, "every channel was just read");
+}

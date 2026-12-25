@@ -480,13 +480,9 @@ async fn health(State(cfg): State<Config>) -> Response {
             "onenote": cfg.families.onenote,
             "selfWrites": cfg.families.self_writes,
             "profile": cfg.families.profile,
-            // The guest tenants the file and SharePoint tools may name, by
-            // alias; empty when the feature is off.
-            "guestTenants": cfg
-                .guest_tenants
-                .iter()
-                .map(|tenant| tenant.alias.as_str())
-                .collect::<Vec<_>>(),
+            // A boolean: an alias usually names a customer or a partner.
+            // Signed-in users get the aliases from `list_tenants`.
+            "guestTenants": !cfg.guest_tenants.is_empty(),
             "tenant": cfg.tenant_id,
         })),
     )
@@ -750,6 +746,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(authorize_response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn health_does_not_name_the_guest_tenants() {
+        let mut cfg = config(None);
+        cfg.guest_tenants = vec![config::GuestTenant {
+            alias: "fabrikam".to_owned(),
+            id: "00000003-0000-4000-8000-000000000003".to_owned(),
+        }];
+        let response = build_app(cfg)
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["guestTenants"], true);
+        assert!(!body.to_string().contains("fabrikam"), "{body}");
     }
 
     #[tokio::test]

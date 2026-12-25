@@ -455,6 +455,7 @@ impl M365McpService {
                 declared_size: Value::Null,
                 bytes: fetched.bytes,
                 sha256,
+                extracted: None,
             });
             if let Some(key) = key {
                 HOSTED.put(key, file.clone());

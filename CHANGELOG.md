@@ -2,6 +2,35 @@
 
 All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Security
+
+- `add_table_rows` and `update_workbook_range` treat text that starts with `+`, `-` or `@` as a formula too, unless it is a number. To store such text, for example a phone number, put an apostrophe before it.
+- The formula check also refuses `IMPORTTEXT`, `IMPORTCSV`, a space before the parenthesis and a refused function passed by name.
+- Made-up tokens can no longer use up the slots for checking tokens with Microsoft Graph and so lock out people who are signed in.
+- A small PowerPoint file with millions of empty elements is refused instead of using gigabytes of memory.
+- `/health` says only whether guest tenants are configured (`guestTenants` is now true or false), not what they are called.
+
+### Added
+
+- `list_mail_folders` lists the subfolders of a folder with `parent`, and pages with `next_link`.
+
+### Changed
+
+- `get_message` returns a long body in windows of 40,000 characters (`text_offset`, `textNextOffset`).
+- `list_mail_folders` and `list_attachments` say in `complete` whether anything is missing.
+- Later text windows of `sharepoint_read_file` come from memory for two minutes instead of downloading and reading the file again.
+- `sharepoint_reconcile` and `list_recent_meeting_transcripts` send up to four requests at once.
+
+### Fixed
+
+- `teams_digest` reads the channels after the first 100 on the next call, and sets `truncated` while some are unread.
+- `add_draft_attachment` no longer hides an edit the mailbox owner makes while the file is uploaded.
+- `add_draft_attachment` and `add_event_attachment` pass a large drive file on in parts, so it no longer fails after 30 seconds or sits in memory as a whole.
+- An empty `M365_MCP_RESOURCE_URL` or `M365_MCP_BIND_ADDR` counts as unset.
+- Several statements in the documentation that did not match the server.
+
 ## [0.16.0] - 2026-12-23
 
 ### Before you upgrade

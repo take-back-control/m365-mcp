@@ -820,12 +820,18 @@ pub const HIGHLIGHT_CLOSE: &str = "[/highlighted]";
 /// walked, so a hostile file cannot overflow the extractor's stack.
 const MAX_SLIDE_DEPTH: usize = 256;
 
+/// The most elements and pieces of text read from one slide part. Each takes
+/// about 100 bytes, so a small file that decompresses to millions of empty
+/// elements is refused before it takes gigabytes.
+const MAX_SLIDE_NODES: usize = 500_000;
+
 /// One element of a slide part: just enough tree to look ahead at a shape's
 /// or a table cell's fill, which DrawingML writes after the cell's text.
 #[derive(Default)]
 struct Element {
     name: String,
-    attributes: HashMap<String, String>,
+    /// The `val` attribute, the only one that is read.
+    val: Option<String>,
     children: Vec<Node>,
 }
 
@@ -850,7 +856,16 @@ fn tree(xml: &str) -> Result<Element, String> {
         let name = start.name();
         Element {
             name: local(name.as_ref()).to_owned(),
-            attributes: attributes(start),
+            val: start
+                .attributes()
+                .flatten()
+                .find(|attribute| attribute.key.as_ref() == "val")
+                .and_then(|attribute| {
+                    attribute
+                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                        .ok()
+                        .map(std::borrow::Cow::into_owned)
+                }),
             children: Vec::new(),
         }
     };
@@ -859,8 +874,18 @@ fn tree(xml: &str) -> Result<Element, String> {
             top.children.push(Node::Text(text));
         }
     };
+    let mut nodes = 0usize;
     loop {
-        match reader.read_event().map_err(|error| malformed(&error))? {
+        let event = reader.read_event().map_err(|error| malformed(&error))?;
+        if !matches!(event, Event::End(_)) {
+            nodes += 1;
+            if nodes > MAX_SLIDE_NODES {
+                return Err(format!(
+                    "a slide has more than {MAX_SLIDE_NODES} elements and was not read"
+                ));
+            }
+        }
+        match event {
             Event::Start(start) => {
                 if stack.len() > MAX_SLIDE_DEPTH {
                     return Err("the slide nests too deeply to read".to_owned());
@@ -918,7 +943,7 @@ fn filled_yellow(properties: Option<&Element>) -> bool {
 /// `srgbClr` in the yellow range (from pale `FFFF99` to amber `FFC000`), or
 /// the preset `yellow`. Theme colours are not resolved.
 fn is_yellow(color: &Element) -> bool {
-    let value = color.attributes.get("val").map(String::as_str);
+    let value = color.val.as_deref();
     match (color.name.as_str(), value) {
         ("prstClr", Some(name)) => name.eq_ignore_ascii_case("yellow"),
         ("srgbClr", Some(hex)) if hex.len() == 6 => {
@@ -1418,6 +1443,16 @@ pub mod tests {
              Owner\n\t[highlighted]TBD[/highlighted]",
             "a cell's paragraph ends in a newline before its tab, as before this change"
         );
+    }
+
+    /// A small file whose slide decompresses to millions of empty elements is
+    /// refused before a tree of them is built.
+    #[test]
+    fn a_slide_with_too_many_elements_is_refused() {
+        let slide = |count: usize| format!("<s>{}</s>", "<a/>".repeat(count));
+        let error = slide_text(&slide(MAX_SLIDE_NODES), &mut Sink::default()).unwrap_err();
+        assert!(error.contains("elements"), "{error}");
+        slide_text(&slide(1000), &mut Sink::default()).unwrap();
     }
 
     #[test]

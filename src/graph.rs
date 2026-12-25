@@ -99,6 +99,47 @@ pub struct Download {
     pub bytes: Vec<u8>,
 }
 
+/// How long a download may go without a byte arriving.
+const DOWNLOAD_IDLE: Duration = Duration::from_secs(30);
+
+/// A file being fetched from a pre-authenticated download URL, read piece by
+/// piece and to at most the ceiling it was opened with.
+pub struct DownloadStream {
+    response: reqwest::Response,
+    /// The length SharePoint declared. The body is then exactly this long, or
+    /// reading it is an error.
+    pub length: Option<u64>,
+    received: u64,
+    max_bytes: u64,
+}
+
+impl DownloadStream {
+    /// Appends the next piece to `buffer`; false at the end of the file.
+    pub async fn read_into(&mut self, buffer: &mut Vec<u8>) -> Result<bool, GraphError> {
+        let refused = |message: String| GraphError {
+            status: None,
+            message,
+            retry_after_secs: None,
+        };
+        let piece = tokio::time::timeout(DOWNLOAD_IDLE, self.response.chunk())
+            .await
+            .map_err(|_| refused("the download stalled".to_owned()))?
+            .map_err(|error| refused(error.without_url().to_string()))?;
+        let Some(piece) = piece else {
+            return Ok(false);
+        };
+        self.received += u64::try_from(piece.len()).unwrap_or(u64::MAX);
+        if self.received > self.max_bytes {
+            return Err(refused(format!(
+                "the file is larger than the {} byte ceiling; it was not downloaded",
+                self.max_bytes
+            )));
+        }
+        buffer.extend_from_slice(&piece);
+        Ok(true)
+    }
+}
+
 impl GraphClient {
     pub fn new() -> Self {
         let http = reqwest::Client::builder()
@@ -497,6 +538,21 @@ impl GraphClient {
         url: &str,
         max_bytes: u64,
     ) -> Result<Download, GraphError> {
+        let mut stream = self.open_download(url, max_bytes, None).await?;
+        let mut bytes = Vec::new();
+        while stream.read_into(&mut bytes).await? {}
+        Ok(Download { bytes })
+    }
+
+    /// [`Self::download_preauthenticated`] without reading the body: the
+    /// caller takes it from the stream. `timeout` replaces the client's for
+    /// the whole download, for a file too large for the usual one.
+    pub async fn open_download(
+        &self,
+        url: &str,
+        max_bytes: u64,
+        timeout: Option<Duration>,
+    ) -> Result<DownloadStream, GraphError> {
         let refused = |message: String| GraphError {
             status: None,
             message,
@@ -507,9 +563,11 @@ impl GraphClient {
                 "refused a download URL that is not https on a SharePoint host".to_owned(),
             ));
         }
-        let mut response = self
-            .http
-            .get(url)
+        let mut request = self.http.get(url);
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
+        let response = request
             .send()
             .await
             // **`without_url`, always.** reqwest's `Display` appends the URL,
@@ -535,28 +593,18 @@ impl GraphClient {
                 retry_after_secs: retry_after.map(whole_seconds_rounded_up),
             });
         }
-        if response
-            .content_length()
-            .is_some_and(|length| length > max_bytes)
-        {
+        let length = response.content_length();
+        if length.is_some_and(|length| length > max_bytes) {
             return Err(refused(format!(
                 "the file is larger than the {max_bytes} byte ceiling; it was not downloaded"
             )));
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| refused(error.without_url().to_string()))?
-        {
-            if u64::try_from(bytes.len() + chunk.len()).unwrap_or(u64::MAX) > max_bytes {
-                return Err(refused(format!(
-                    "the file is larger than the {max_bytes} byte ceiling; it was not downloaded"
-                )));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(Download { bytes })
+        Ok(DownloadStream {
+            response,
+            length,
+            received: 0,
+            max_bytes,
+        })
     }
 
     pub fn graph_url(&self, path: &str) -> Result<String, GraphError> {

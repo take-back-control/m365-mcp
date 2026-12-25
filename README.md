@@ -175,7 +175,7 @@ default and 340 KB with every family on, so switch on only what you need.
 | `list_item_permissions` | read | List who has access to a file or folder: each permission's roles, its sharing link (type, scope, webUrl) or the person or group it was granted to, a pending… |
 | `list_joined_teams` | read | List the Teams the signed-in user has joined, from /me/joinedTeams. |
 | `list_linked_resources` | read | List the linked resources of one task in the signed-in user's own Microsoft To Do, one page at a time: the links back to what the task came from (a mail, a… |
-| `list_mail_folders` | read | List Outlook mail folders, including Inbox, Drafts, Sent, and custom folders. |
+| `list_mail_folders` | read | List Outlook mail folders, including Inbox, Drafts, Sent, and custom folders, one page at a time. |
 | `list_master_categories` | read | List your own Outlook category list, never the principal's: each category's id, name and colour. |
 | `list_meeting_ai_insights` | read | List the Copilot AI insights of one online meeting the signed-in user organised or was invited to: ids and times only; read one with get_meeting_ai_insight. |
 | `list_meeting_recordings` | read | List the recordings of one online meeting the signed-in user organised or was invited to: metadata only, with the duration. |
@@ -327,6 +327,10 @@ invitations, sharing, presence and profile.
 ```sh
 docker run --rm -p 3000:3000 --env-file .env ghcr.io/take-back-control/m365-mcp:latest
 ```
+
+The image is built for `linux/amd64`. On an ARM machine (Apple Silicon,
+Raspberry Pi) add `--platform linux/amd64` where emulation is available, or
+build your own with `docker build -t m365-mcp .`.
 
 Then add `https://<your-host>/mcp` as a remote MCP server in your client.
 

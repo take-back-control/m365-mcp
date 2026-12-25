@@ -18,6 +18,7 @@ use tokio::sync::RwLock;
 use crate::config::Config;
 use crate::graph::GraphClient;
 use crate::oauth_metadata::www_authenticate_header;
+use crate::rate_limit::TokenBucket;
 use tracing::warn;
 
 use crate::session::OwnerCheck;
@@ -60,8 +61,18 @@ const INTROSPECTION_CACHE_CAP: usize = 256;
 const JWKS_MIN_REFETCH: Duration = Duration::from_secs(60);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOCK_SKEW_SECONDS: u64 = 60;
-/// Introspection calls to Graph in flight at once, across every caller.
+/// Introspection calls to Graph in flight at once, for the subjects Graph
+/// accepted lately and, separately, for all others.
 const MAX_CONCURRENT_INTROSPECTIONS: usize = 8;
+/// How long a subject keeps its own slots after Graph last accepted a token
+/// of theirs, and how many subjects are remembered.
+#[allow(unknown_lints, clippy::duration_suboptimal_units)] // `from_hours` is newer than Rust 1.93.
+const KNOWN_SUBJECT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+const KNOWN_SUBJECTS_CAP: usize = 4096;
+/// Bearers of subjects not accepted lately that may cost a Graph call: this
+/// many at once, then one more per interval.
+const UNKNOWN_BURST: u32 = 60;
+const UNKNOWN_REPLENISH: Duration = Duration::from_millis(200);
 /// How long a bearer waits for an introspection slot before the request is
 /// answered as our dependency being unavailable.
 /// Short under test, so the bound can be watched without a ten-second wait.
@@ -115,6 +126,9 @@ pub enum TokenError {
     SubjectNotAllowed,
     /// Graph answered and said no. The token is the problem.
     ProviderRejected,
+    /// Too many bearers of subjects Graph has not accepted lately, so this one
+    /// was not sent to Graph.
+    Throttled,
     /// Graph did not answer, or Entra's discovery did not. **Never reported as
     /// a bad token**, because a dependency outage described to somebody as
     /// "your token is invalid" costs them an afternoon at Entra.
@@ -246,10 +260,69 @@ pub struct EntraValidator {
     /// the fetch also collapses a concurrent burst of unknown-`kid` requests
     /// into a single upstream call rather than one per request.
     refresh_gate: tokio::sync::Mutex<Option<Instant>>,
-    /// Graph calls made to introspect a bearer, at once. Every claim check
-    /// runs before one is made, so a stranger needs a token shaped like ours
-    /// to get here at all; this bounds what even that can cost.
-    introspections: tokio::sync::Semaphore,
+    /// Bounds on the Graph calls made to introspect a bearer.
+    introspections: Introspections,
+}
+
+/// **A stranger can shape a token that passes every claim check**, because the
+/// tenant and client ids are public. A `sub` is not: Entra issues it per
+/// application. So a subject Graph accepted lately has slots of its own, and
+/// all others share theirs behind a token bucket; a flood of made-up tokens
+/// then cannot hold up the people already signed in.
+struct Introspections {
+    known: tokio::sync::Semaphore,
+    unknown: tokio::sync::Semaphore,
+    unknown_rate: TokenBucket,
+    /// Subject to when Graph last accepted a token of theirs.
+    accepted: RwLock<HashMap<String, Instant>>,
+}
+
+impl Introspections {
+    fn new() -> Self {
+        Self {
+            known: tokio::sync::Semaphore::new(MAX_CONCURRENT_INTROSPECTIONS),
+            unknown: tokio::sync::Semaphore::new(MAX_CONCURRENT_INTROSPECTIONS),
+            unknown_rate: TokenBucket::new(UNKNOWN_BURST, UNKNOWN_REPLENISH),
+            accepted: RwLock::new(HashMap::new()),
+        }
+    }
+
+    async fn slot(&self, subject: &str) -> Result<tokio::sync::SemaphorePermit<'_>, TokenError> {
+        let known = self
+            .accepted
+            .read()
+            .await
+            .get(subject)
+            .is_some_and(|at| at.elapsed() < KNOWN_SUBJECT_TTL);
+        let slots = if known {
+            &self.known
+        } else {
+            self.unknown_rate
+                .take()
+                .map_err(|_| TokenError::Throttled)?;
+            &self.unknown
+        };
+        match tokio::time::timeout(INTROSPECTION_SLOT_WAIT, slots.acquire()).await {
+            Ok(Ok(slot)) => Ok(slot),
+            _ => Err(TokenError::ProviderUnavailable),
+        }
+    }
+
+    async fn accept(&self, subject: &str) {
+        let mut accepted = self.accepted.write().await;
+        if accepted.len() >= KNOWN_SUBJECTS_CAP && !accepted.contains_key(subject) {
+            accepted.retain(|_, at| at.elapsed() < KNOWN_SUBJECT_TTL);
+            if accepted.len() >= KNOWN_SUBJECTS_CAP
+                && let Some(oldest) = accepted
+                    .iter()
+                    .min_by_key(|(_, at)| **at)
+                    .map(|(subject, _)| subject.clone())
+            {
+                accepted.remove(&oldest);
+            }
+        }
+        accepted.insert(subject.to_owned(), Instant::now());
+    }
 }
 
 impl EntraValidator {
@@ -279,7 +352,7 @@ impl EntraValidator {
             http,
             cache: RwLock::new(None),
             refresh_gate: tokio::sync::Mutex::new(None),
-            introspections: tokio::sync::Semaphore::new(MAX_CONCURRENT_INTROSPECTIONS),
+            introspections: Introspections::new(),
         })
     }
 
@@ -349,11 +422,7 @@ impl EntraValidator {
             return Err(TokenError::Rejected);
         }
         let identity = self.authorize_graph(claims)?;
-        let Ok(Ok(_slot)) =
-            tokio::time::timeout(INTROSPECTION_SLOT_WAIT, self.introspections.acquire()).await
-        else {
-            return Err(TokenError::ProviderUnavailable);
-        };
+        let _slot = self.introspections.slot(&identity.subject).await?;
         // A concurrent request with the same bearer may have answered while
         // this one waited for a slot.
         if let Some(identity) = self.cached(&key).await {
@@ -367,6 +436,7 @@ impl EntraValidator {
             // next person to Entra for an afternoon.
             Err(_) => return Err(TokenError::ProviderUnavailable),
         }
+        self.introspections.accept(&identity.subject).await;
         self.remember(key, identity.clone()).await;
         Ok(identity)
     }
@@ -797,7 +867,9 @@ pub async fn bearer_auth(
         // only that the token was refused.
         Err(error) => {
             let status = match error {
-                TokenError::ProviderUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+                TokenError::ProviderUnavailable | TokenError::Throttled => {
+                    StatusCode::SERVICE_UNAVAILABLE
+                }
                 TokenError::SubjectNotAllowed => StatusCode::FORBIDDEN,
                 _ => StatusCode::UNAUTHORIZED,
             };
@@ -809,7 +881,7 @@ pub async fn bearer_auth(
                 "bearer rejected"
             );
             match error {
-                TokenError::ProviderUnavailable => {
+                TokenError::ProviderUnavailable | TokenError::Throttled => {
                     (status, "token validation is temporarily unavailable\n").into_response()
                 }
                 // 403 rather than 401, and a body that names the cause. The
@@ -863,6 +935,9 @@ const fn rejection_reason(error: TokenError) -> &'static str {
         // these two sends the reader to the token, the other to this server.
         TokenError::ProviderRejected => {
             "Microsoft Graph refused this token: expired, revoked, or not for this tenant"
+        }
+        TokenError::Throttled => {
+            "too many bearers of subjects not seen lately; this one was not sent to Graph"
         }
         TokenError::ProviderUnavailable => {
             "Microsoft Graph did not answer; this is our dependency failing, not the token"
@@ -1047,7 +1122,7 @@ mod tests {
             http: reqwest::Client::new(),
             cache: RwLock::new(None),
             refresh_gate: tokio::sync::Mutex::new(None),
-            introspections: tokio::sync::Semaphore::new(MAX_CONCURRENT_INTROSPECTIONS),
+            introspections: Introspections::new(),
         })
     }
 
@@ -1417,6 +1492,7 @@ mod tests {
         let validator = validator_at(&[], &base);
         let held = validator
             .introspections
+            .unknown
             .acquire_many(u32::try_from(MAX_CONCURRENT_INTROSPECTIONS).unwrap())
             .await
             .unwrap();
@@ -1429,6 +1505,51 @@ mod tests {
         );
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
         drop(held);
+    }
+
+    /// Made-up tokens cannot hold up a person Graph accepted before: that
+    /// subject has slots of its own, also with a new token and with the rate
+    /// for unknown subjects spent.
+    #[tokio::test]
+    async fn a_flood_of_unknown_subjects_does_not_block_a_known_one() {
+        let (base, hits) = stub_graph(StatusCode::OK).await;
+        let validator = validator_at(&[], &base);
+        let token = |subject: &str, upn: &str| graph_token_for(subject, OUR_APP, upn);
+        validator
+            .validate(&token("known", "a@example.net"))
+            .await
+            .expect("the first token");
+
+        let held = validator
+            .introspections
+            .unknown
+            .acquire_many(u32::try_from(MAX_CONCURRENT_INTROSPECTIONS).unwrap())
+            .await
+            .unwrap();
+        validator.introspected.write().await.clear();
+        for upn in ["a@example.net", "renewed@example.net"] {
+            assert!(
+                validator.validate(&token("known", upn)).await.is_ok(),
+                "{upn}"
+            );
+        }
+        drop(held);
+
+        while validator.introspections.unknown_rate.take().is_ok() {}
+        assert!(matches!(
+            validator
+                .validate(&token("stranger", "s@example.net"))
+                .await,
+            Err(TokenError::Throttled)
+        ));
+        validator.introspected.write().await.clear();
+        assert!(
+            validator
+                .validate(&token("known", "a@example.net"))
+                .await
+                .is_ok()
+        );
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 4);
     }
 
     #[tokio::test]
@@ -1952,7 +2073,7 @@ mod tests {
             http: reqwest::Client::new(),
             cache: RwLock::new(None),
             refresh_gate: tokio::sync::Mutex::new(None),
-            introspections: tokio::sync::Semaphore::new(MAX_CONCURRENT_INTROSPECTIONS),
+            introspections: Introspections::new(),
         };
         assert!(matches!(
             unconfigured.authorize(tenant_claims("s", None), &issuers()),
@@ -2025,6 +2146,7 @@ mod tests {
             rejection_reason(TokenError::MissingScope),
             rejection_reason(TokenError::SubjectNotAllowed),
             rejection_reason(TokenError::ProviderRejected),
+            rejection_reason(TokenError::Throttled),
             rejection_reason(TokenError::ProviderUnavailable),
         ];
         for reason in reasons {

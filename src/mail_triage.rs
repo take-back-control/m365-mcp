@@ -773,7 +773,7 @@ fn written(message: &Value, acting: &Acting) -> Value {
 /// The message summary plus the triage fields: flag, categories and the
 /// Focused Inbox classification. Categories are the mailbox owner's labels.
 fn summarize_triaged(message: &Value) -> Value {
-    let mut output = summarize_message(message, false);
+    let mut output = summarize_message(message, None);
     if let Some(flag) = message.get("flag") {
         output["flag"] = json!({
             "status": flag.get("flagStatus").cloned().unwrap_or(Value::Null),

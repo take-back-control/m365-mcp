@@ -1,7 +1,8 @@
-//! A token bucket for the unauthenticated OAuth endpoints.
+//! A token bucket, for the unauthenticated OAuth endpoints and for bearers of
+//! subjects Graph has not accepted lately.
 //!
-//! Deliberately **global**, not per-IP. Behind the edge Caddy and the shared
-//! cluster gateway the peer address is always the gateway, so a per-IP bucket
+//! Deliberately **global**, not per-IP. Behind a reverse proxy or an ingress
+//! the peer address is always the proxy's, so a per-IP bucket
 //! would have to trust `X-Forwarded-For` — a header the client controls, and
 //! which is only trustworthy if every hop in the chain is enumerated and
 //! verified. Getting that wrong turns the limiter into something an attacker

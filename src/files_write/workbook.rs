@@ -14,6 +14,7 @@ use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::excel::{AS_TEXT, runs_as_formula};
 use super::{file_write_error, invalid, item_path};
 use crate::mcp::{M365McpService, structured};
 use crate::sharepoint::encode_segment as segment;
@@ -69,7 +70,9 @@ pub struct AddRowsParams {
     pub table: String,
     /// The rows, each a list of cell values (text, number, true/false or
     /// null) as wide as the table: at most 500 rows of 100 cells. Text
-    /// starting with `=` is refused, because Excel would run it as a formula.
+    /// starting with `=`, `+`, `-` or `@` that is not a number is refused,
+    /// because Excel would run it as a formula; an apostrophe before it stores
+    /// it as text.
     pub values: Vec<Vec<Value>>,
     /// A `session` handle from `open_workbook_session` for this workbook.
     /// In a non-persisting session the rows are never saved to the file.
@@ -153,7 +156,7 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "Append rows to the end of an Excel table (table: its name or id from list_workbook_tables). values is a list of rows, each a list of cells as wide as the table: text, numbers, true/false or null; at most 500 rows of 100 cells. Text starting with = is refused, so nothing appended runs as a formula. Anyone with the workbook sees the rows. Sent once; Graph can answer 504 after applying the rows, so an unknown outcome means reading the table before trying again. Returns how many rows were added and the index of the first. With a `session` from open_workbook_session the rows go into that session; in a non-persisting one they are never saved (`persisted: false`).",
+        description = "Append rows to the end of an Excel table (table: its name or id from list_workbook_tables). values is a list of rows, each a list of cells as wide as the table: text, numbers, true/false or null; at most 500 rows of 100 cells. Text starting with =, +, - or @ that is not a number is refused, so nothing appended runs as a formula; an apostrophe before it stores it as text. Anyone with the workbook sees the rows. Sent once; Graph can answer 504 after applying the rows, so an unknown outcome means reading the table before trying again. Returns how many rows were added and the index of the first. With a `session` from open_workbook_session the rows go into that session; in a non-persisting one they are never saved (`persisted: false`).",
         annotations(
             title = "Add table rows",
             read_only_hint = false,
@@ -308,10 +311,10 @@ fn add_rows_request(params: &AddRowsParams) -> Result<(String, Value), ErrorData
             match value {
                 Value::Null | Value::Bool(_) | Value::Number(_) => {}
                 Value::String(text) => {
-                    if text.starts_with('=') {
+                    if runs_as_formula(text) {
                         return Err(invalid(format!(
-                            "row {index} has a cell starting with =, which Excel would run as a \
-                             formula; formulas are refused"
+                            "row {index} has a cell starting with =, +, - or @, which Excel would \
+                             run as a formula; formulas are refused. If it is text, {AS_TEXT}"
                         )));
                     }
                     if text.chars().count() > MAX_CELL_CHARS {

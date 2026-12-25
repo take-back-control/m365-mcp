@@ -35,6 +35,7 @@
 //! **No write tool exists.** Writing is a separate, opt-in follow-up; see
 //! `docs/sharepoint.md`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use rmcp::{ErrorData, schemars};
@@ -1606,7 +1607,7 @@ pub fn file_response(
     item: &Value,
     bytes: &[u8],
     text_offset: usize,
-    document: Option<(Format, Result<Extracted, String>)>,
+    document: Option<&(Format, Result<Arc<Extracted>, String>)>,
 ) -> Value {
     let mut summary = summarize_item(item);
     let mime = summary["mimeType"].as_str().unwrap_or_default().to_owned();
@@ -1615,25 +1616,22 @@ pub fn file_response(
     summary["textSource"] = Value::Null;
     summary["extractionTruncated"] = Value::Bool(false);
     summary["extractionError"] = Value::Null;
-    let text: Option<std::borrow::Cow<'_, str>> = match document {
+    let text: Option<&str> = match document {
         Some((format, Ok(extracted))) => {
             summary["textSource"] = json!(format.as_str());
             summary["extractionTruncated"] = Value::Bool(extracted.truncated);
-            Some(std::borrow::Cow::Owned(extracted.text))
+            Some(extracted.text.as_str())
         }
         Some((format, Err(reason))) => {
             summary["textSource"] = json!(format.as_str());
-            let reason = sandbox_named("error", &reason);
+            let reason = sandbox_named("error", reason);
             summary["extractionError"] = Value::String(reason.wrapped);
             None
         }
         None => is_text_type(&mime)
             .then(|| std::str::from_utf8(bytes).ok())
             .flatten()
-            .map(|text| {
-                summary["textSource"] = json!("file");
-                std::borrow::Cow::Borrowed(text)
-            }),
+            .inspect(|_| summary["textSource"] = json!("file")),
     };
     if let Some(text) = text {
         let total = text.chars().count();
@@ -3890,6 +3888,55 @@ pub mod tests {
         }
         assert_eq!(calls, 3);
         assert_eq!(read, body);
+    }
+
+    /// The later windows of one version of a file come from memory; a new
+    /// version, or a call from the start, downloads it again.
+    #[tokio::test]
+    async fn later_text_windows_do_not_download_the_file_again() {
+        let long = "word ".repeat(MAX_TEXT_CHARS / 2);
+        let docx = crate::extract::tests::docx_of(&[&long]);
+        let versions = Arc::new(std::sync::atomic::AtomicUsize::new(1));
+        let version = versions.clone();
+        let graph = stub(move |target, _| {
+            if target.starts_with("/dl") {
+                (200, "application/octet-stream", docx.clone())
+            } else {
+                let mut item = file_item("long.docx", "", 1, "@ORIGIN@/dl");
+                let version = version.load(std::sync::atomic::Ordering::SeqCst);
+                item["eTag"] = json!(format!("\"v{version}\""));
+                json_answer(200, &item)
+            }
+        })
+        .await;
+        let session = session(&graph).await;
+        let downloads = || {
+            graph
+                .seen()
+                .iter()
+                .filter(|seen| seen.target.starts_with("/dl"))
+                .count()
+        };
+        let read = async |offset: usize| {
+            session
+                .expect(
+                    "sharepoint_read_file",
+                    json!({"drive_id": DRIVE, "item_id": "WINDOWS1", "text_offset": offset}),
+                )
+                .await
+        };
+        let first = read(0).await;
+        assert_eq!(first["textNextOffset"], json!(MAX_TEXT_CHARS));
+        let second = read(MAX_TEXT_CHARS).await;
+        assert_eq!(second["textOffset"], json!(MAX_TEXT_CHARS));
+        assert_eq!(second["textSource"], "docx");
+        assert_eq!(second["bytesRead"], first["bytesRead"]);
+        assert_eq!(downloads(), 1);
+        versions.store(2, std::sync::atomic::Ordering::SeqCst);
+        read(MAX_TEXT_CHARS).await;
+        assert_eq!(downloads(), 2, "a changed file is read again");
+        read(0).await;
+        assert_eq!(downloads(), 3, "a call from the start is fresh");
     }
 
     #[tokio::test]

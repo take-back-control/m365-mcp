@@ -537,7 +537,7 @@ impl M365McpService {
             crate::draft_ledger::agent_text(params.body.as_deref().unwrap_or_default(), html),
             at,
         );
-        let mut output = summarize_message(&created, false);
+        let mut output = summarize_message(&created, None);
         output["mailbox"] = json!(acting.principal);
         drafts::add_draft_fields(&mut output, &with_marker(&created, &marker));
         structured(output)

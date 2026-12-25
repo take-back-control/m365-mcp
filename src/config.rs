@@ -797,9 +797,9 @@ impl Config {
 
     pub fn from_env() -> Result<Self> {
         let resource_url =
-            std::env::var(ENV_RESOURCE_URL).unwrap_or_else(|_| DEFAULT_RESOURCE_URL.to_owned());
+            optional_env(ENV_RESOURCE_URL).unwrap_or_else(|| DEFAULT_RESOURCE_URL.to_owned());
         let tenant_id = tenant_id_from_env()?;
-        let bind_raw = std::env::var(ENV_BIND_ADDR).unwrap_or_else(|_| "0.0.0.0:3000".to_owned());
+        let bind_raw = optional_env(ENV_BIND_ADDR).unwrap_or_else(|| "0.0.0.0:3000".to_owned());
         let bind_addr = SocketAddr::from_str(&bind_raw)
             .with_context(|| format!("invalid {ENV_BIND_ADDR}: {bind_raw}"))?;
         let mut cfg = Self::new(resource_url, tenant_id, bind_addr)?;

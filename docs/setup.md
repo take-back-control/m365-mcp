@@ -49,7 +49,7 @@ A rejected URI is logged as a fixed reason (`redirect_uri_not_allowlisted`),
 never the URI itself, which is whatever an unauthenticated caller sent.
 
 You do **not** need to put `cursor://` in `M365_MCP_OAUTH_REDIRECT_URIS`, and
-if you do, the process still boots — `validateRedirectUri` treats custom
+if you do, the process still boots — `validate_redirect_uri` treats custom
 schemes as first-class rather than assuming http(s).
 
 Entra never sees any of those. The proxy holds the client's redirect URI, sends
@@ -163,7 +163,7 @@ public-client flows back off.
 
 The MCP transport is streamable HTTP with rmcp's in-process
 `LocalSessionManager`. `initialize` creates a session id, idle sessions live
-for about 30 minutes, and a 256-session cap bounds memory. Each session id is
+for about 30 minutes, and a 2048-session cap bounds memory. Each session id is
 bound to the `sub` that created it: the transport would otherwise accept any
 session id on any request carrying a valid token, letting a second
 authenticated tenant member read from and write into another user's stream.
@@ -251,10 +251,11 @@ query string or body is included, since bearers, authorization codes and
 
     cp .env.example .env
     set -a; source .env; set +a
-    cargo run
+    M365_MCP_BIND_ADDR=127.0.0.1:3000 cargo run
     curl -s http://127.0.0.1:3000/health
 
-Local dev stays on `127.0.0.1:3000`. A **full OAuth round-trip does not work
+Without `M365_MCP_BIND_ADDR` the server listens on every interface
+(`0.0.0.0:3000`). `.env` needs only `M365_MCP_TENANT_ID` here. A **full OAuth round-trip does not work
 locally**, because Entra will only redirect to the public
 `https://m365-mcp.example.net/oauth/callback`. Locally you can exercise health,
 both metadata documents, DCR, and the 401 challenge; for a real sign-in, use

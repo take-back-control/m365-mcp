@@ -3,9 +3,9 @@
 | Tool | Notes |
 |---|---|
 | `whoami` | Graph `/me` |
-| `list_mail_folders` | Inbox / Drafts / custom |
+| `list_mail_folders` | Inbox / Drafts / custom, one level at a time: `parent` lists a folder's subfolders; `complete` and `next_link` |
 | `list_messages` | `folder=inbox` (default), `drafts`, `sentitems`, `all`, or a folder id |
-| `get_message` | sandboxed text body, plus `links` (each `text`, `url`, `host`, `cloudFile`; at most 50, `linksTruncated`), because the text body drops link targets and a document shared as a cloud link is not an attachment |
+| `get_message` | sandboxed text body in windows of 40,000 characters (`text_offset`, `textNextOffset`), plus `links` (each `text`, `url`, `host`, `cloudFile`; at most 50, `linksTruncated`), because the text body drops link targets and a document shared as a cloud link is not an attachment |
 | `search_messages` | Graph `$search` |
 | `get_unread_summary` | Inbox unread count + newest |
 | `list_drafts` | newest change first; each item adds `changeKey`, `lastModifiedDateTime`, `agentDraft`, `editedAfterAgentWrite` and `successorOf` (see Delegate mode, "Replaced drafts") |
@@ -221,8 +221,8 @@ has no delegated route to post as another user.
   and renaming a channel notify exactly the people the call is about, so they
   take no flag. Adding somebody to a chat (they see it, and its history if
   asked) and removing somebody (they lose it) are side effects on a third
-  person and each needs its flag. @mentions are not offered: no `mentions`
-  array is ever sent.
+  person and each needs its flag. @mentions notify the people they name and
+  take no flag either.
 - Every write is sent once; a 5xx is an unknown outcome that says where to
   look, never retried. Every tool is `readOnlyHint: false` except the four
   reads. No tool takes a user to act as or for, and the schema refuses one.
@@ -596,8 +596,7 @@ were invited to as well as ones you organised; a meeting created with
 ## SharePoint lists, pages and file details (with `M365_MCP_SHAREPOINT=read`)
 
 Twelve more read-only tools join the SharePoint read tools, with the
-signed-in user's own access on every mount (`Sites.Read.All`,
-`Files.Read.All`; no new scope). Before them no tool read a SharePoint list or
+signed-in user's own access on every mount (`Sites.Read.All`; no new scope). Before them no tool read a SharePoint list or
 a site page: `sharepoint_list_items` lists folder children.
 
 | Tool | What it reads |
@@ -651,9 +650,9 @@ Besides `list_worksheets`, `list_workbook_tables`, `get_workbook_range` and
 
 | Tool | Class | What it does |
 |---|---|---|
-| `open_workbook_session` | own read | Opens a workbook session and returns a `session` handle. With `persist_changes: false` nothing done in it is ever saved, so cells can be changed, recalculated and read back without the file changing (`persisted: false` on every result). |
-| `close_workbook_session` | own read | Closes it; a non-persisting session's changes are discarded. |
-| `update_workbook_range` | own write | Writes `values`, `formulas` and `number_format` grids exactly the size of `address` (≤ 5,000 cells). A formula needs `allow_formulas: true`. Formulas that reach outside the workbook (`WEBSERVICE`, `IMAGE`, `HYPERLINK`, `RTD`, `CALL`, `REGISTER.ID`, `FILTERXML`, an external `[workbook]`, a `\\` path, DDE `|`) are refused even then. |
+| `open_workbook_session` | own write | Opens a workbook session and returns a `session` handle. With `persist_changes: false` nothing done in it is ever saved, so cells can be changed, recalculated and read back without the file changing (`persisted: false` on every result). |
+| `close_workbook_session` | own write | Closes it; a non-persisting session's changes are discarded. |
+| `update_workbook_range` | own write | Writes `values`, `formulas` and `number_format` grids exactly the size of `address` (≤ 5,000 cells). A formula needs `allow_formulas: true`, and so does a value starting with `=`, `+`, `-` or `@` that is not a number; an apostrophe before it stores it as text. Formulas that reach outside the workbook (`WEBSERVICE`, `IMAGE`, `IMPORTTEXT`, `IMPORTCSV`, `HYPERLINK`, `RTD`, `CALL`, `REGISTER.ID`, `FILTERXML`, an external `[workbook]`, a `\\` path, DDE `|`) are refused even then. |
 | `add_worksheet`, `create_workbook_table` | own write | A new sheet; a range turned into a table. |
 | `sort_workbook_table`, `filter_workbook_table`, `clear_workbook_table_filters` | own write | Sort by up to 8 columns; filter one column by values or by up to two comparisons. |
 | `calculate_workbook` | own write | Recalculates (`Recalculate`, `Full`, `FullRebuild`). |
@@ -903,7 +902,9 @@ What it asks Graph, per tenant (all tenants at once):
 3. With `include_channels` (default true): `/me/joinedTeams`, every team's
    channels in `$batch`, and every channel's
    `/teams/{t}/channels/{c}/messages/delta` in `$batch` (at most 100 channels
-   and three delta pages per channel per call). Delta returns thread roots, so
+   and three delta pages per channel per call; channels not read for longest
+   come first, and `truncated` is true with a note while some are still
+   unread). Delta returns thread roots, so
    a reply under an older root is not in the digest; `list_channel_replies`
    reads it.
 
