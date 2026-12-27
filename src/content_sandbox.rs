@@ -45,9 +45,11 @@ pub fn sandbox(body: &str) -> SandboxedBody {
 /// only ever a literal from this crate; nothing a caller or Graph supplies
 /// reaches it, which is what makes interpolating it into a tag safe.
 pub fn sandbox_named(field: &str, body: &str) -> SandboxedBody {
-    // A phrase can run over the end of a line, a heading with a colon cannot.
     let lower = body.to_ascii_lowercase();
-    let words = lower.split_whitespace().collect::<Vec<_>>().join(" ");
+    // A phrase can run over the end of a line, a heading with a colon cannot.
+    let join = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lines = lower.lines().map(join).collect::<Vec<_>>().join("\n");
+    let words = join(&lower);
     let escaped = escape_role_tokens(body);
     // Detection and escaping must agree. They are both ASCII-case-insensitive,
     // and `escaped != body` is the authority for the token half rather than a
@@ -57,7 +59,7 @@ pub fn sandbox_named(field: &str, body: &str) -> SandboxedBody {
     let suspicious = escaped != body
         || OVERRIDE_PHRASES.iter().any(|phrase| {
             if phrase.ends_with(':') {
-                &lower
+                &lines
             } else {
                 &words
             }
