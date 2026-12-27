@@ -45,7 +45,7 @@ pub fn sandbox(body: &str) -> SandboxedBody {
 /// only ever a literal from this crate; nothing a caller or Graph supplies
 /// reaches it, which is what makes interpolating it into a tag safe.
 pub fn sandbox_named(field: &str, body: &str) -> SandboxedBody {
-    // A phrase can run over the end of a line.
+    // A phrase can run over the end of a line, a heading with a colon cannot.
     let lower = body.to_ascii_lowercase();
     let words = lower.split_whitespace().collect::<Vec<_>>().join(" ");
     let escaped = escape_role_tokens(body);
@@ -54,8 +54,15 @@ pub fn sandbox_named(field: &str, body: &str) -> SandboxedBody {
     // second, separately written set of `contains` checks: if a token was
     // neutralised then it was present, and there is no way for one half to
     // notice something the other silently passed through.
-    let suspicious =
-        escaped != body || OVERRIDE_PHRASES.iter().any(|phrase| words.contains(phrase));
+    let suspicious = escaped != body
+        || OVERRIDE_PHRASES.iter().any(|phrase| {
+            if phrase.ends_with(':') {
+                &lower
+            } else {
+                &words
+            }
+            .contains(phrase)
+        });
     SandboxedBody {
         wrapped: format!("<email:{field} trust=\"external\">{escaped}</email:{field}>"),
         suspicious,
