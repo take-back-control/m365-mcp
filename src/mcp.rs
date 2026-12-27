@@ -1,5 +1,8 @@
 //! Microsoft Graph tool catalogue exposed through rmcp.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use chrono::SubsecRound;
@@ -24,7 +27,9 @@ use crate::graph::{GraphClient, GraphError};
 use crate::links::message_links;
 use crate::sharepoint;
 use crate::teams;
+use crate::tool_access::ToolAccess;
 use crate::untrusted::Untrusted;
+use crate::views;
 
 const SELECT_MESSAGE: &str = "id,subject,bodyPreview,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,isRead,isDraft,hasAttachments,importance,conversationId,parentFolderId,webLink";
 
@@ -60,7 +65,10 @@ pub struct M365McpService {
     /// `tenant` argument on the file and SharePoint tools; `None` changes
     /// nothing.
     guests: Option<crate::guest::GuestTokens>,
-    tool_router: ToolRouter<Self>,
+    /// Tools the operator switched off; see [`crate::tool_access`].
+    switched_off: Arc<BTreeSet<String>>,
+    /// Shared by all sessions: the list is large.
+    tool_router: Arc<ToolRouter<Self>>,
 }
 
 impl std::fmt::Debug for M365McpService {
@@ -98,12 +106,13 @@ impl M365McpService {
             guests: None,
             // The tool list with every switch off, which is what a service
             // built here has; each `with_*` rebuilds it from its switches.
-            tool_router: without_schema_headers(Self::routed(
+            switched_off: Arc::default(),
+            tool_router: Arc::new(prepared(Self::routed(
                 false,
                 false,
                 false,
                 Families::default(),
-            )),
+            ))),
         }
     }
 
@@ -190,7 +199,7 @@ impl M365McpService {
         router
     }
 
-    fn rerouted(&self) -> ToolRouter<Self> {
+    fn rerouted(&self) -> Arc<ToolRouter<Self>> {
         let mut router = Self::routed(
             self.delegate.is_some(),
             self.sharepoint,
@@ -200,7 +209,30 @@ impl M365McpService {
         if let Some(guests) = &self.guests {
             crate::guest::extend_router(&mut router, guests, self.sharepoint, self.families);
         }
-        without_schema_headers(router)
+        for name in self.switched_off.iter() {
+            router.remove_route(name);
+        }
+        Arc::new(prepared(router))
+    }
+
+    /// Leaves out the tools the operator switched off. A name counts as known
+    /// when any family has it, so a family can be switched without touching
+    /// these settings.
+    pub fn with_tool_access(mut self, access: &ToolAccess) -> anyhow::Result<Self> {
+        let mut known = Self::routed(true, true, true, Families::EVERY).list_all();
+        known.extend(self.advertised_tools());
+        self.switched_off = Arc::new(access.switched_off(&known)?);
+        self.tool_router = self.rerouted();
+        anyhow::ensure!(
+            !self.tool_router.map.is_empty(),
+            "these settings leave no tool on"
+        );
+        Ok(self)
+    }
+
+    #[cfg(test)]
+    pub fn all_tools() -> Vec<rmcp::model::Tool> {
+        Self::routed(true, true, true, Families::EVERY).list_all()
     }
 
     /// Puts a `tenant` argument on the file and SharePoint tools and adds
@@ -223,7 +255,6 @@ impl M365McpService {
     }
 
     /// Every tool this service advertises.
-    #[cfg(test)]
     pub fn advertised_tools(&self) -> Vec<rmcp::model::Tool> {
         self.tool_router.list_all()
     }
@@ -2384,6 +2415,26 @@ impl ServerHandler for M365McpService {
         ))
     }
 
+    async fn list_resources(
+        &self,
+        _: Option<rmcp::model::PaginatedRequestParams>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::ListResourcesResult, ErrorData> {
+        refuse_session_less(&context)?;
+        Ok(rmcp::model::ListResourcesResult::with_all_items(
+            views::list(),
+        ))
+    }
+
+    async fn read_resource(
+        &self,
+        request: rmcp::model::ReadResourceRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::ReadResourceResponse, ErrorData> {
+        refuse_session_less(&context)?;
+        Ok(rmcp::model::ReadResourceResult::new(vec![views::read(&request.uri)?]).into())
+    }
+
     /// Tools need a session, so clients that probe must fall back to
     /// `initialize`. They do so on "method not found". Do not narrow
     /// `supported_protocol_versions`: its error ends the probe without fallback.
@@ -2397,7 +2448,12 @@ impl ServerHandler for M365McpService {
     }
 
     fn get_info(&self) -> ServerConfig {
-        let info = ServerConfig::new(ServerCapabilities::builder().enable_tools().build());
+        let mut capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .build();
+        capabilities.extensions = Some(views::extensions());
+        let info = ServerConfig::new(capabilities);
         let guests = crate::guest::sentence(self.guests.as_ref());
         if let Some(delegate) = &self.delegate {
             return info.with_instructions(format!(
@@ -2718,12 +2774,14 @@ pub fn map_graph_error(error: &GraphError) -> ErrorData {
 }
 
 /// Drops `$schema` and the Rust struct name from every input schema: together
-/// about 24 KB of the full tool list, and no use to a model.
-fn without_schema_headers(mut router: ToolRouter<M365McpService>) -> ToolRouter<M365McpService> {
+/// about 24 KB of the full tool list, and no use to a model. Names the view of
+/// each tool that has one.
+fn prepared(mut router: ToolRouter<M365McpService>) -> ToolRouter<M365McpService> {
     for route in router.map.values_mut() {
         let schema = std::sync::Arc::make_mut(&mut route.attr.input_schema);
         schema.remove("$schema");
         schema.remove("title");
+        views::attach(&mut route.attr);
     }
     router
 }
@@ -3443,6 +3501,35 @@ fn event_detail(event: &Value) -> Value {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switched_off_tools_stay_off_whatever_is_set_afterwards() {
+        let access = ToolAccess::parse(Some("true"), None, Some("search_*")).unwrap();
+        let service = M365McpService::new(GraphClient::new())
+            .with_tool_access(&access)
+            .unwrap()
+            .with_sharepoint(true)
+            .with_families(Families::EVERY);
+        let tools = service.advertised_tools();
+        assert!(!tools.is_empty());
+        for tool in tools {
+            let hints = tool.annotations.as_ref().unwrap();
+            assert_eq!(hints.read_only_hint, Some(true), "{}", tool.name);
+            assert!(!tool.name.starts_with("search_"), "{}", tool.name);
+        }
+    }
+
+    /// A family may be off while a setting names its tools.
+    #[test]
+    fn a_tool_of_a_family_that_is_off_is_a_known_name() {
+        let access = ToolAccess::parse(None, None, Some("list_contacts")).unwrap();
+        let service = M365McpService::new(GraphClient::new());
+        let before = service.advertised_tools().len();
+        let service = service.with_tool_access(&access).unwrap();
+        assert_eq!(service.advertised_tools().len(), before);
+        let only = ToolAccess::parse(None, Some("list_contacts"), None).unwrap();
+        assert!(service.with_tool_access(&only).is_err());
+    }
 
     #[test]
     fn sent_items_is_ordered_by_when_it_was_sent() {

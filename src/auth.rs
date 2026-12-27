@@ -1218,6 +1218,7 @@ mod tests {
     /// stopped calling it, or were handed a different manager than the
     /// transport's.
     #[tokio::test]
+    #[allow(clippy::too_many_lines)]
     async fn a_session_is_usable_only_by_its_creator_and_a_full_server_is_503() {
         use tower::ServiceExt;
         let (base, _) = stub_graph(StatusCode::OK).await;
@@ -1233,6 +1234,7 @@ mod tests {
             false,
             false,
             crate::config::Families::default(),
+            &crate::tool_access::ToolAccess::default(),
             AuthState {
                 resource_url: "https://m365-mcp.example.net".to_owned(),
                 graph_scopes: crate::config::GRAPH_SCOPES,
@@ -1240,7 +1242,8 @@ mod tests {
                 sessions: Arc::clone(&sessions),
             },
             rmcp::transport::streamable_http_server::StreamableHttpServerConfig::default(),
-        );
+        )
+        .unwrap();
         let alice = graph_token_for("alice-sub", OUR_APP, "alice@example.net");
         let bob = graph_token_for("bob-sub", OUR_APP, "bob@example.net");
         let request = |token: &str, session: Option<&str>, body: serde_json::Value| {

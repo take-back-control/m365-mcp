@@ -46,6 +46,7 @@ mod sharepoint;
 mod sharepoint_content;
 mod sharepoint_pages;
 mod sharepoint_write;
+mod start_page;
 mod tasks;
 mod tasks_checklist;
 mod tasks_write;
@@ -55,7 +56,9 @@ mod teams_members;
 mod teams_more;
 mod teams_triage;
 mod teams_write;
+mod tool_access;
 mod untrusted;
+mod views;
 
 #[cfg(test)]
 mod calendar_tests;
@@ -97,17 +100,59 @@ fn main() -> Result<()> {
     if let Some(status) = extract::child_main(&args) {
         std::process::exit(status);
     }
+    match args.get(1).map(String::as_str) {
+        None => {}
+        Some("--check-config") => return check_config(),
+        Some(other) => anyhow::bail!("unknown option {other}; the only one is --check-config"),
+    }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
         .block_on(run())
 }
 
+/// Reads all settings, prints what they lead to and exits. Contacts nobody.
+#[allow(clippy::print_stdout)]
+fn check_config() -> Result<()> {
+    let cfg = Config::from_env()?;
+    let service = build_service(
+        GraphClient::new(),
+        cfg.delegate.clone(),
+        cfg.sharepoint,
+        cfg.event_responses,
+        cfg.families,
+    )
+    .with_guests(guest::GuestTokens::new(&cfg))
+    .with_tool_access(&cfg.tool_access)?;
+    let tools = service.advertised_tools();
+    println!("Settings are valid.");
+    println!("Address:    {}", cfg.mcp_resource);
+    println!("Directory:  {}", cfg.tenant_id);
+    println!(
+        "Sign-in:    {}",
+        if cfg.client_id.is_some() {
+            "on"
+        } else {
+            "off, M365_MCP_CLIENT_ID is not set"
+        }
+    );
+    println!("Tools ({}):", tools.len());
+    for tool in tools {
+        let reads = tool.annotations.as_ref().and_then(|a| a.read_only_hint) == Some(true);
+        println!(
+            "  {} ({})",
+            tool.name,
+            if reads { "reads" } else { "changes data" }
+        );
+    }
+    Ok(())
+}
+
 async fn run() -> Result<()> {
     init_tracing();
     let cfg = Config::from_env()?;
     let bind_addr = cfg.bind_addr;
-    let app = build_app(cfg.clone());
+    let app = build_app(cfg.clone())?;
     let listener = TcpListener::bind(bind_addr).await?;
     info!(
         %bind_addr,
@@ -152,7 +197,7 @@ fn transport_origins(cfg: &Config) -> Vec<String> {
         .collect()
 }
 
-fn build_app(cfg: Config) -> Router {
+fn build_app(cfg: Config) -> Result<Router> {
     let graph = GraphClient::new();
     let allowed_hosts = cfg.allowed_hosts.clone();
     let allowed_origins = transport_origins(&cfg);
@@ -171,13 +216,14 @@ fn build_app(cfg: Config) -> Router {
         cfg.sharepoint,
         cfg.event_responses,
         cfg.families,
+        &cfg.tool_access,
         auth_state,
         StreamableHttpServerConfig::default()
             .with_allowed_hosts(allowed_hosts)
             // Origin validation is a transport MUST; the CORS layer below only
             // shapes browser preflights and rejects nothing on its own.
             .with_allowed_origins(allowed_origins),
-    );
+    )?;
 
     let limiter = Arc::new(rate_limit::TokenBucket::new(
         cfg.oauth_rate_limit_burst,
@@ -215,7 +261,11 @@ fn build_app(cfg: Config) -> Router {
         .layer(middleware::from_fn_with_state(limiter, oauth_rate_limit))
         .with_state(cfg.clone());
 
-    Router::new()
+    Ok(Router::new()
+        .route(
+            "/",
+            get(start_page::show).with_state(start_page::StartPage::new(&cfg.mcp_resource)),
+        )
         .route("/health", get(health))
         .route(
             "/.well-known/oauth-protected-resource",
@@ -263,7 +313,7 @@ fn build_app(cfg: Config) -> Router {
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
         .layer(cors_layer(&cfg))
-        .with_state(cfg)
+        .with_state(cfg))
 }
 
 /// The draft ledger: on disk under `M365_MCP_STATE_DIR` when it is set, in
@@ -333,7 +383,7 @@ fn build_service(
 /// the cap and the transport cannot disagree about which sessions exist.
 /// Admission sits inside authentication so an anonymous caller is a 401 and
 /// never holds a reservation.
-// Eight: the service's switches, read off `cfg` one by one so a test can
+// Nine: the service's switches, read off `cfg` one by one so a test can
 // build any combination; bundling them would only move the list.
 #[allow(clippy::too_many_arguments)]
 fn mcp_routes<S: Clone + Send + Sync + 'static>(
@@ -344,9 +394,10 @@ fn mcp_routes<S: Clone + Send + Sync + 'static>(
     sharepoint: bool,
     event_responses: bool,
     families: config::Families,
+    tool_access: &tool_access::ToolAccess,
     mut auth_state: AuthState,
     transport: StreamableHttpServerConfig,
-) -> Router<S> {
+) -> Result<Router<S>> {
     // **The challenge's scopes are read off the service itself.** Taken from
     // `cfg` separately, a delegate deployment whose service lost its delegate
     // would still challenge, advertise and report `delegateMode` as one, while
@@ -356,7 +407,8 @@ fn mcp_routes<S: Clone + Send + Sync + 'static>(
     // `a_delegate_mount_challenges_and_advertises_the_delegate_scopes` sees.
     let service = build_service(graph, delegate, sharepoint, event_responses, families)
         .with_guests(guests)
-        .with_draft_ledger(drafts);
+        .with_draft_ledger(drafts)
+        .with_tool_access(tool_access)?;
     auth_state.graph_scopes = config::requested_scopes(
         service.delegate.as_ref(),
         service.sharepoint(),
@@ -370,14 +422,14 @@ fn mcp_routes<S: Clone + Send + Sync + 'static>(
         // rmcp's own limit is 4 MiB, less than a 4 MiB file as base64.
         transport.with_max_request_body_bytes(body_limit::MAX_BODY_BYTES),
     );
-    Router::new()
+    Ok(Router::new()
         .nest_service("/mcp", mcp_service)
         .layer(middleware::from_fn(body_limit::bounded_body))
         .layer(middleware::from_fn_with_state(
             sessions,
             session::admit_new_sessions,
         ))
-        .layer(middleware::from_fn_with_state(auth_state, bearer_auth))
+        .layer(middleware::from_fn_with_state(auth_state, bearer_auth)))
 }
 
 /// Which known MCP client a request came from, judged from its User-Agent
@@ -676,7 +728,7 @@ mod tests {
         let mut cfg = config(Some("entra-app-id"));
         cfg.oauth_rate_limit_burst = 1;
         cfg.oauth_rate_limit_replenish = Duration::from_secs(3600);
-        let app = build_app(cfg);
+        let app = build_app(cfg).unwrap();
 
         let register = || {
             Request::builder()
@@ -719,7 +771,7 @@ mod tests {
 
     #[tokio::test]
     async fn missing_client_id_keeps_health_public_and_authorize_unavailable() {
-        let app = build_app(config(None));
+        let app = build_app(config(None)).unwrap();
         let health_response = app
             .clone()
             .oneshot(
@@ -756,6 +808,7 @@ mod tests {
             id: "00000003-0000-4000-8000-000000000003".to_owned(),
         }];
         let response = build_app(cfg)
+            .unwrap()
             .oneshot(
                 Request::builder()
                     .uri("/health")
@@ -850,18 +903,20 @@ mod tests {
 
         let response = tracing::subscriber::with_default(subscriber, || {
             futures::executor::block_on(
-                build_app(config(Some("11111111-2222-3333-4444-555555555555"))).oneshot(
-                    Request::builder()
-                        .method(Method::POST)
-                        .uri("/mcp")
-                        .header(header::HOST, "localhost")
-                        .header(header::CONTENT_TYPE, "application/json")
-                        .header(header::AUTHORIZATION, "Bearer not-a-jwt")
-                        .body(Body::from(
-                            r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
-                        ))
-                        .unwrap(),
-                ),
+                build_app(config(Some("11111111-2222-3333-4444-555555555555")))
+                    .unwrap()
+                    .oneshot(
+                        Request::builder()
+                            .method(Method::POST)
+                            .uri("/mcp")
+                            .header(header::HOST, "localhost")
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .header(header::AUTHORIZATION, "Bearer not-a-jwt")
+                            .body(Body::from(
+                                r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+                            ))
+                            .unwrap(),
+                    ),
             )
         })
         .unwrap();
@@ -914,7 +969,7 @@ mod tests {
             .finish();
         let _guard = tracing::subscriber::set_default(subscriber);
 
-        let app = build_app(config(Some("11111111-2222-3333-4444-555555555555")));
+        let app = build_app(config(Some("11111111-2222-3333-4444-555555555555"))).unwrap();
         let send = |request: Request<Body>| app.clone().oneshot(request);
         let noisy = |builder: axum::http::request::Builder| {
             builder
@@ -1056,7 +1111,7 @@ mod tests {
         cfg.allowed_subjects.clone_from(&both);
         cfg.delegate =
             Some(crate::config::Delegate::new("jordan.example@example.net", &lena, &both).unwrap());
-        let app = build_app(cfg);
+        let app = build_app(cfg).unwrap();
         let response = app
             .clone()
             .oneshot(
@@ -1120,7 +1175,7 @@ mod tests {
     async fn a_sharepoint_mount_challenges_advertises_and_reports_the_one_added_scope() {
         let mut cfg = config(Some("c"));
         cfg.sharepoint = true;
-        let app = build_app(cfg);
+        let app = build_app(cfg).unwrap();
         let response = app
             .clone()
             .oneshot(
@@ -1216,7 +1271,7 @@ mod tests {
         for on in [false, true] {
             let mut cfg = config(Some("c"));
             cfg.event_responses = on;
-            let app = build_app(cfg);
+            let app = build_app(cfg).unwrap();
             let response = app
                 .clone()
                 .oneshot(
@@ -1274,6 +1329,7 @@ mod tests {
     #[tokio::test]
     async fn unauthenticated_mcp_has_exact_discovery_challenge() {
         let response = build_app(config(None))
+            .unwrap()
             .oneshot(
                 Request::builder()
                     .method(Method::POST)

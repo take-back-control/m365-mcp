@@ -322,6 +322,11 @@ Clients use them to decide what to confirm with you first. "Reaches others" mean
 the call reaches other people or changes what they can see: sending, posting,
 invitations, sharing, presence and profile.
 
+Clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+show mail as a list that opens messages in place, and events as a list or a
+calendar. The views are static pages without network access; other clients get
+the same result as text.
+
 ## Quick start
 
 ```sh
@@ -380,6 +385,9 @@ wrote). Requested scopes are in `config.rs` (`*_SCOPES`); see
 | `M365_MCP_CLIENT_SECRET` | no | — | Only for a confidential Web registration. |
 | `M365_MCP_DCR_CLIENT_ID` | no | `M365_MCP_CLIENT_ID` | Client id the `/register` shim hands out. |
 | `M365_MCP_ALLOWED_SUBJECTS` | no | everyone in the tenant | Comma-separated user principal names allowed to use the server. |
+| `M365_MCP_READ_ONLY` | no | `false` | `true` offers only the tools that change nothing. Sign-in still asks for the permissions of the families that are on. |
+| `M365_MCP_TOOLS` | no | all | Comma-separated tools to offer; `*` stands for any text, as in `list_*`. |
+| `M365_MCP_DISABLED_TOOLS` | no | none | Comma-separated tools to switch off, also with `*`. Wins over the two settings above. A name that no family has stops startup. |
 | `M365_MCP_BIND_ADDR` | no | `0.0.0.0:3000` | Listener. |
 | `M365_MCP_ALLOWED_HOSTS` | no | host of the resource URL plus loopback | Extra `Host` values, comma-separated; added to the defaults. |
 | `M365_MCP_ALLOWED_ORIGINS` | no | resource origin, loopback, claude.ai, cursor.com | Extra browser origins, comma-separated; added to the defaults. |
@@ -416,6 +424,14 @@ Family switches take `on` or `off` (`M365_MCP_SHAREPOINT`: `read` or `off`);
 anything else refuses to boot. Consent a family's scopes on the app
 registration **before** switching it on: one unconsented scope refuses every
 sign-in.
+
+A tool that is switched off is missing from the list and refused when called.
+
+To check your settings without starting the server:
+
+```sh
+docker run --rm --env-file .env ghcr.io/take-back-control/m365-mcp:latest --check-config
+```
 
 ## Security
 

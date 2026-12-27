@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use url::Url;
 
 use crate::oauth_redirect::{self, DEFAULT_REDIRECT_URIS};
+use crate::tool_access::ToolAccess;
 
 pub const SERVER_NAME: &str = "m365-mcp";
 pub const DEFAULT_RESOURCE_URL: &str = "http://127.0.0.1:3000";
@@ -404,7 +405,6 @@ impl Families {
     };
 
     /// Every switch on.
-    #[cfg(test)]
     pub const EVERY: Self = Self {
         contacts: true,
         tasks: true,
@@ -625,6 +625,8 @@ pub struct Config {
     pub allowed_subjects: Vec<String>,
     pub allowed_hosts: Vec<String>,
     pub allowed_origins: Vec<String>,
+    /// Which tools are offered. See [`crate::tool_access`].
+    pub tool_access: ToolAccess,
     /// Token-bucket size for the unauthenticated OAuth endpoints.
     pub oauth_rate_limit_burst: u32,
     /// How often one token returns to that bucket.
@@ -783,6 +785,7 @@ impl Config {
             allowed_subjects: Vec::new(),
             allowed_hosts,
             allowed_origins,
+            tool_access: ToolAccess::default(),
             oauth_rate_limit_burst: DEFAULT_RATE_LIMIT_BURST,
             oauth_rate_limit_replenish: std::time::Duration::from_secs(
                 DEFAULT_RATE_LIMIT_REPLENISH_SECS,
@@ -804,6 +807,7 @@ impl Config {
             .with_context(|| format!("invalid {ENV_BIND_ADDR}: {bind_raw}"))?;
         let mut cfg = Self::new(resource_url, tenant_id, bind_addr)?;
 
+        cfg.tool_access = ToolAccess::from_env()?;
         cfg.client_id = optional_env(ENV_CLIENT_ID);
         cfg.client_secret = optional_env(ENV_CLIENT_SECRET);
         cfg.dcr_client_id = optional_env(ENV_DCR_CLIENT_ID).or_else(|| cfg.client_id.clone());
@@ -1369,5 +1373,38 @@ mod tests {
         let cfg = config(DEFAULT_TENANT).unwrap();
         assert!(cfg.client_id.is_none());
         assert!(cfg.dcr_client_id.is_none());
+    }
+
+    /// Every setting in the code is in the README table, and the other way round.
+    #[test]
+    fn the_readme_lists_every_setting() {
+        let sources = [
+            include_str!("config.rs"),
+            include_str!("main.rs"),
+            include_str!("oauth_redirect.rs"),
+            include_str!("tool_access.rs"),
+        ];
+        let mut in_code: Vec<&str> = sources
+            .iter()
+            .flat_map(|source| source.split('"'))
+            .filter(|text| {
+                text.strip_prefix("M365_MCP_").is_some_and(|rest| {
+                    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
+                })
+            })
+            .collect();
+        in_code.sort_unstable();
+        in_code.dedup();
+        let mut in_readme: Vec<&str> = include_str!("../README.md")
+            .lines()
+            .filter_map(|line| {
+                line.strip_prefix("| `")?
+                    .split_once('`')
+                    .map(|(name, _)| name)
+            })
+            .filter(|name| name.starts_with("M365_MCP_"))
+            .collect();
+        in_readme.sort_unstable();
+        assert_eq!(in_code, in_readme);
     }
 }

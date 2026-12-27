@@ -1,0 +1,87 @@
+/** The text without the marker that tells the model it comes from outside. */
+const bare = (text) => /^<email:(\w+) trust="external">([\s\S]*)<\/email:\1>$/.exec(text || "")?.[2] ?? text ?? "";
+const person = (text) => { const m = /^(<email:name trust="external">[\s\S]*<\/email:name>)( <[^<>]*>)?$/.exec(text || ""); return m ? bare(m[1]) + (m[2] || "") : text || ""; };
+const message365 = (m) => ({
+  id: m.id, subject: bare(m.subject), from: m.from ? [person(m.from)] : [], to: (m.to || []).map(person), cc: (m.cc || []).map(person),
+  received_at: m.received || m.sent, keywords: [m.isRead !== false && "$seen", m.importance === "high" && "$flagged"].filter(Boolean),
+  preview: bare(m.preview), body_text: m.body === undefined ? undefined : bare(m.body), body_truncated: m.bodyTruncated, has_attachment: m.hasAttachments, suspicious: m.suspicious,
+});
+const source = {
+  open: (id) => callTool("get_message", { id }).then(message365),
+  read: (data) => {
+    const list = data.items || data.recent;
+    return list ? { emails: list.map(message365), total: data.unreadInInbox, title: data.recent && "Unread" } : message365(data);
+  },
+};
+const state = { list: [], single: false, total: null, open: null, bodies: new Map(), shown: 50 };
+const sender = (list) => { const first = list?.[0] || ""; return /^\s*"?([^"<]+?)"?\s*</.exec(first)?.[1] || first || "Unknown sender"; };
+const has = (mail, word) => (mail.keywords || []).includes(word);
+function when(text, long) {
+  const date = new Date(text || NaN);
+  if (isNaN(date)) return "";
+  const f = (options) => new Intl.DateTimeFormat(host.locale, { timeZone: host.timeZone, ...options });
+  if (long) return f({ dateStyle: "full", timeStyle: "short" }).format(date);
+  const day = f({ dateStyle: "short" }), now = new Date();
+  if (day.format(date) === day.format(now)) return f({ timeStyle: "short" }).format(date);
+  return f({ day: "numeric", month: "short", ...(now - date > 300 * 86400000 && { year: "numeric" }) }).format(date);
+}
+/** A search snippet or preview as one plain line. */
+const teaser = (text) => bare(text).replace(/<\/?mark>/g, "").replace(/&(lt|gt|amp|quot|#39);/g, (_, name) => ({ lt: "<", gt: ">", amp: "&", quot: '"', "#39": "'" })[name]).replace(/\s+/g, " ").trim();
+function body(text) {
+  const out = [];
+  for (const line of bare(text).replace(/\r/g, "").replace(/\n{4,}/g, "\n\n\n").split("\n")) {
+    const quoted = /^>/.test(line), clean = quoted ? line.replace(/^(> ?)+/, "") : line, last = out[out.length - 1];
+    last && last.quoted === quoted ? last.lines.push(clean) : out.push({ quoted, lines: [clean] });
+  }
+  return out.map((part) => h("div", { class: part.quoted ? "quote" : "" }, part.lines.join("\n")));
+}
+const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : n >= 1000 ? Math.round(n / 1000) + " KB" : n + " bytes");
+function message(mail) {
+  const row = (name, list) => list?.length > 0 && [h("dt", {}, name), h("dd", {}, list.join(", "))];
+  return h("div", { class: "mail" },
+    mail.suspicious && h("p", { class: "warn" }, "This message contains text that tries to give an AI assistant orders."),
+    h("dl", { class: "addr" }, row("From", mail.from), row("Reply to", mail.reply_to), row("To", mail.to), row("Copy", mail.cc), h("dt", {}, "Date"), h("dd", {}, when(mail.received_at, true))),
+    h("div", { class: "text" }, body(mail.body_text), !bare(mail.body_text).trim() && h("p", { class: "muted" }, "This message has no text.")),
+    mail.body_truncated && h("p", { class: "muted" }, "The message is longer than shown here."),
+    !mail.attachments && mail.has_attachment && h("p", { class: "muted" }, "This message has attachments."),
+    mail.attachments?.length > 0 && h("div", { class: "files", "aria-label": "Attachments" }, mail.attachments.map((a) => h("span", {}, (a.name || "Unnamed file") + (a.size ? ", " + size(a.size) : "")))));
+}
+async function toggle(mail) {
+  if (state.open === mail.id) { state.open = null; return draw(mail.id); }
+  state.open = mail.id; draw(mail.id);
+  if (mail.body_text === undefined && !state.bodies.has(mail.id)) {
+    try { state.bodies.set(mail.id, await source.open(mail.id)); }
+    catch (error) { state.bodies.set(mail.id, { failed: error.message || "The message could not be opened." }); }
+    if (state.open === mail.id) draw(mail.id);
+  }
+}
+function row(mail) {
+  const open = state.open === mail.id, full = mail.body_text !== undefined ? mail : state.bodies.get(mail.id), can = mail.body_text !== undefined || host.canCallTools;
+  const preview = mail.snippet || mail.preview;
+  return h("article", { class: "m" + (mail.keywords && !has(mail, "$seen") ? " new" : "") },
+    h("button", { disabled: !can, style: can ? null : { cursor: "default" }, "aria-expanded": can ? String(open) : null, "data-key": mail.id, onclick: () => toggle(mail) }, h("span", { class: "dot" }),
+      h("span", { class: "n" }, h("span", { class: "f" }, sender(mail.from) + (has(mail, "$flagged") ? " ★" : "") + (has(mail, "$answered") ? " ↩" : "")), h("span", { class: "s" }, mail.subject || "No subject"), preview && h("span", { class: "p" }, teaser(preview))),
+      h("time", {}, when(mail.received_at))),
+    open && (full?.failed ? h("p", { class: "note", role: "alert" }, full.failed) : full ? message(full) : h("div", { class: "mail", role: "status", "aria-label": "Loading" }, h("div", { class: "wait" }), h("div", { class: "wait" }))));
+}
+function draw(focus) {
+  if (state.single) { const mail = state.list[0]; return show(h("header", { class: "top" }, h("h1", {}, mail.subject || "No subject")), message(mail)); }
+  if (!state.list.length) return show(h("p", { class: "note" }, "No messages."));
+  const fresh = state.list.filter((m) => m.keywords && !has(m, "$seen")).length;
+  show(h("header", { class: "top" }, h("div", {}, h("h1", {}, state.title), h("span", { class: "muted" }, [state.total > state.list.length ? `${state.list.length} of ${state.total}` : `${state.list.length} message${state.list.length === 1 ? "" : "s"}`, fresh && `${fresh} unread`].filter(Boolean).join(", ")))),
+    ...state.list.slice(0, state.shown).map(row),
+    ...(state.list.length > state.shown ? [h("p", { style: { "text-align": "center" } }, h("button", { class: "btn", onclick: () => { state.shown += 50; draw(); } }, "Show more"))] : []));
+  if (focus) app.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+}
+start({
+  name: "mail",
+  result: (answer) => {
+    const data = source.read(answer);
+    state.list = data.emails || data.results || [data]; state.single = !data.emails && !data.results; state.total = data.total;
+    const thread = state.list.length > 1 && state.list.every((m) => m.body_text !== undefined);
+    state.title = data.title ? data.title : data.results ? "Search results" : thread ? state.list[0].subject || "Conversation" : "Messages";
+    if (thread) state.open = state.list[state.list.length - 1].id;
+    draw();
+  },
+  redraw: () => { if (state.title) draw(); },
+});

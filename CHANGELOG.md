@@ -2,6 +2,20 @@
 
 All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Mail and calendar events appear as a list, a message or a calendar in clients that support MCP Apps. Other clients get the same result as before.
+- `M365_MCP_READ_ONLY`, `M365_MCP_TOOLS` and `M365_MCP_DISABLED_TOOLS` choose which tools the server offers.
+- `--check-config` checks the settings and prints which tools are on, without starting the server.
+- The server's address shows a page with instructions for connecting when opened in a browser.
+
+### Changed
+
+- Sessions share one tool list instead of each holding a copy.
+- An unknown command-line option stops the start.
+
 ## [0.17.0] - 2026-12-25
 
 ### Security

@@ -13,6 +13,7 @@ RUN mkdir src && \
     rm -rf src target/release/deps/m365_mcp* target/release/m365-mcp*
 
 COPY src ./src
+COPY ui ./ui
 RUN cargo build --release --locked
 
 # Digest pinned to gcr.io/distroless/cc-debian13:nonroot (OCI index), the same
