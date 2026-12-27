@@ -25,7 +25,7 @@ use crate::cursor::{Binding, CursorStore, Refusal};
 use crate::drafts;
 use crate::graph::{GraphClient, GraphError};
 use crate::links::message_links;
-use crate::missing::missing_arguments;
+use crate::missing::{missing_arguments, short_errors};
 use crate::sharepoint;
 use crate::teams;
 use crate::tool_access::ToolAccess;
@@ -2421,8 +2421,8 @@ impl ServerHandler for M365McpService {
         let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
         let result = self.tool_router.call(call).await;
         match scope {
-            Some(scope) => crate::guest::annotate(result, &scope),
-            None => result,
+            Some(scope) => crate::guest::annotate(short_errors(result), &scope),
+            None => short_errors(result),
         }
     }
 

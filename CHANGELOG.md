@@ -7,6 +7,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 ### Fixed
 
 - `list_events` says that a day alone, or a time without an offset, is in UTC, so that an AI gives the user's own offset and misses no event.
+- An error no longer repeats an oversized argument in full.
 
 ## [0.18.0] - 2026-12-27
 
