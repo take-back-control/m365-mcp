@@ -14,7 +14,7 @@ const source = {
   },
 };
 const state = { args: {}, list: [], single: false, total: null, open: null, bodies: new Map(), shown: 50 };
-const sender = (list) => { const first = list?.[0] || "", at = first.lastIndexOf("<"); return (at > 0 && first.slice(0, at).trim().replace(/^"|"$/g, "").trim()) || first || "Unknown sender"; };
+const sender = (list) => { const first = list?.[0] || "", at = first.lastIndexOf("<"); return (at > 0 && first.slice(0, at).trim().replace(/^"|"$/g, "").trim()) || first.replace(/^<|>$/g, "") || "Unknown sender"; };
 const has = (mail, word) => (mail.keywords || []).includes(word);
 const outgoing = () => /^(sent ?items|drafts)$/i.test(state.args.folder || "");
 const fresh = (mail) => mail.keywords && !has(mail, "$seen");
