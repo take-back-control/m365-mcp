@@ -32,6 +32,34 @@ fn event() -> Value {
 }
 
 #[tokio::test]
+async fn a_day_is_its_first_moment_and_a_start_alone_covers_a_week() {
+    let graph = graph(vec![
+        (200, json!({"value": []})),
+        (200, json!({"value": []})),
+    ])
+    .await;
+    let client = session(&graph).await;
+    let page = client
+        .expect("list_events", json!({"start": "2031-02-01"}))
+        .await;
+    assert_eq!(page["window"]["start"], "2031-02-01T00:00:00Z");
+    assert_eq!(page["window"]["end"], "2031-02-08T00:00:00Z");
+    let page = client
+        .expect(
+            "list_events",
+            json!({"start": "2031-02-01", "end": "2031-02-02"}),
+        )
+        .await;
+    assert_eq!(page["window"]["end"], "2031-02-02T00:00:00Z");
+    assert!(
+        client
+            .call("list_events", json!({"start": "tomorrow"}))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn calendar_list_and_get_preserve_real_occurrence_and_rsvp_fields() {
     let source = event();
     let graph = graph(vec![

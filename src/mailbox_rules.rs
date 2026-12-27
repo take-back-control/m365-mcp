@@ -172,6 +172,7 @@ pub struct RuleActions {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListPagedParams {
+    /// The `next_link` of the previous page, unchanged.
     pub next_link: Option<String>,
 }
 
@@ -189,6 +190,7 @@ pub struct CreateRuleParams {
     pub conditions: RuleConditions,
     /// At least one action.
     pub actions: RuleActions,
+    /// Messages the rule leaves alone.
     pub exceptions: Option<RuleConditions>,
 }
 
@@ -198,6 +200,7 @@ pub struct UpdateRuleParams {
     /// A rule id from `list_inbox_rules`.
     pub rule_id: String,
     pub display_name: Option<String>,
+    /// Its place in the order the rules run in.
     #[schemars(range(min = 1))]
     pub sequence: Option<u32>,
     pub enabled: Option<bool>,
@@ -212,6 +215,7 @@ pub struct UpdateRuleParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteRuleParams {
+    /// From `list_inbox_rules`.
     pub rule_id: String,
 }
 

@@ -134,6 +134,7 @@ pub struct MoveMessageParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetMessageReadParams {
+    /// From `list_messages` or `search_messages`.
     pub message_id: String,
     /// true marks it read, false unread.
     pub is_read: bool,
@@ -142,6 +143,7 @@ pub struct SetMessageReadParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FlagMessageParams {
+    /// From `list_messages` or `search_messages`.
     pub message_id: String,
     /// `flagged`, `complete` or `notFlagged` (clears the flag).
     pub status: String,
@@ -157,6 +159,7 @@ pub struct FlagMessageParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetMessageCategoriesParams {
+    /// From `list_messages` or `search_messages`.
     pub message_id: String,
     /// The message's categories after the call, replacing every category it
     /// has; an empty list clears them. Names from `list_master_categories`
@@ -189,6 +192,7 @@ pub struct ListMessageChangesParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListOverridesParams {
+    /// The `next_link` of the previous page, unchanged.
     pub next_link: Option<String>,
 }
 

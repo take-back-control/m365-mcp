@@ -524,16 +524,19 @@ pub struct ListMessagesParams {
     /// Messages to skip before the first one returned, for reading further
     /// back than one page.
     pub skip: Option<u32>,
+    /// Only unread messages.
     pub unread_only: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct IdParams {
+    /// From `list_events` or `search_calendar`.
     pub id: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct GetMessageParams {
+    /// From `list_messages` or `search_messages`.
     pub id: String,
     /// Where in the body's text to start, in characters: the previous
     /// result's `textNextOffset`. Defaults to 0.
@@ -830,11 +833,11 @@ pub struct ListCalendarsParams {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ListEventsParams {
-    /// ISO-8601 datetime; an omitted offset means UTC, as in Graph.
-    /// Defaults to now on page one.
+    /// ISO-8601 datetime, or a day for its first moment; an omitted offset
+    /// means UTC, as in Graph. Defaults to now on page one.
     /// On continuation, repeat the returned `window.start`.
     pub start: Option<String>,
-    /// ISO-8601 datetime; an omitted offset means UTC. Defaults to seven days after now
+    /// Exclusive, in the same forms. Defaults to seven days after `start`
     /// on page one. On continuation, repeat the returned `window.end`.
     pub end: Option<String>,
     /// Events to return, 1 to 50. Defaults to 25. A larger value is clamped
@@ -1357,12 +1360,8 @@ impl M365McpService {
         }
         let now = chrono::Utc::now().trunc_subsecs(0);
         let start = calendar_bound(&params.start.unwrap_or_else(|| now.to_rfc3339()), "start")?;
-        let end = calendar_bound(
-            &params
-                .end
-                .unwrap_or_else(|| (now + chrono::Duration::days(7)).to_rfc3339()),
-            "end",
-        )?;
+        let end = params.end.unwrap_or_else(|| a_week_after(&start));
+        let end = calendar_bound(&end, "end")?;
         let top = bounded_top(params.top, DEFAULT_EVENTS_TOP, MAX_EVENTS_TOP);
         let reading = self.reading_for(&ctx);
         let root = mailbox_root(reading.as_ref());
@@ -3367,6 +3366,15 @@ fn summarize_calendar(calendar: &Value) -> Value {
     })
 }
 
+/// The end of a window that was given only its `start`, as
+/// [`calendar_bound`] returned it. The end of time has no week after it.
+fn a_week_after(start: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(start)
+        .ok()
+        .and_then(|at| at.checked_add_days(chrono::Days::new(7)))
+        .map_or_else(|| start.to_owned(), |at| at.to_rfc3339())
+}
+
 /// Graph interprets an offset-less calendarView datetime as UTC. Retain that
 /// deployed input contract while binding cursors to explicit UTC instants.
 fn calendar_bound(raw: &str, name: &str) -> Result<String, ErrorData> {
@@ -3376,10 +3384,16 @@ fn calendar_bound(raw: &str, name: &str) -> Result<String, ErrorData> {
             chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%.f")
                 .map(|at| at.and_utc())
         })
+        .or_else(|_| {
+            // A day alone is its first moment.
+            raw.parse::<chrono::NaiveDate>()
+                .map(|day| day.and_time(chrono::NaiveTime::MIN).and_utc())
+        })
         .map_err(|_| {
             ErrorData::invalid_params(
                 format!(
-                    "{name} must be an ISO-8601 datetime; include an offset or omit it to use UTC"
+                    "{name} must be a day such as 2026-12-31 or an ISO-8601 datetime; include an \
+                     offset or omit it to use UTC"
                 ),
                 None,
             )

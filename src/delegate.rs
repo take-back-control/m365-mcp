@@ -251,10 +251,12 @@ pub struct CreateEventParams {
     /// `text` (the default) or `html`.
     pub body_type: Option<String>,
     pub location: Option<String>,
+    /// `start` and `end` must then be midnights, `end` the day after the last.
     pub is_all_day: Option<bool>,
     /// Attendee addresses. Each is emailed an invitation, so a non-empty
     /// list also needs `notify_attendees: true`.
     pub attendees: Option<Vec<String>>,
+    /// Must be `true` when there are `attendees`: they are emailed.
     pub notify_attendees: Option<bool>,
 }
 
@@ -265,11 +267,14 @@ pub struct UpdateEventParams {
     pub event_id: String,
     pub subject: Option<String>,
     pub body: Option<String>,
+    /// `text` (the default) or `html`.
     pub body_type: Option<String>,
     pub location: Option<String>,
     /// New local start; needs `end` and `time_zone` too.
     pub start: Option<String>,
+    /// New local end; goes with `start`.
     pub end: Option<String>,
+    /// IANA or Windows zone of `start` and `end`.
     pub time_zone: Option<String>,
     /// Must be `true` when the event has attendees: Graph emails them.
     pub notify_attendees: Option<bool>,
@@ -280,6 +285,7 @@ pub struct UpdateEventParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteEventParams {
+    /// The event's id, in the calendar this tool writes.
     pub event_id: String,
     /// Must be `true` when the event has attendees: Graph emails a cancellation.
     pub notify_attendees: Option<bool>,
@@ -298,6 +304,7 @@ pub struct RespondParams {
     /// default, because both answers are reasonable and they differ in who
     /// hears about it.
     pub send_response: bool,
+    /// Text for the organiser.
     pub comment: Option<String>,
     /// Must be `true` to answer for every occurrence of a series.
     pub apply_to_series: Option<bool>,

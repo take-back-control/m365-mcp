@@ -128,6 +128,7 @@ pub struct FindMeetingParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListTranscriptsParams {
+    /// From `find_online_meeting`.
     pub meeting_id: String,
     /// Transcripts per page, 1 to 50. Defaults to 20. A larger value is
     /// clamped to 50.
@@ -141,6 +142,7 @@ pub struct ListTranscriptsParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GetTranscriptParams {
+    /// From `find_online_meeting`.
     pub meeting_id: String,
     /// A transcript id from `list_meeting_transcripts`.
     pub transcript_id: String,
@@ -152,6 +154,7 @@ pub struct GetTranscriptParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListRecordingsParams {
+    /// From `find_online_meeting`.
     pub meeting_id: String,
     /// Recordings per page, 1 to 50. Defaults to 20. A larger value is
     /// clamped to 50.
@@ -165,6 +168,7 @@ pub struct ListRecordingsParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListReportsParams {
+    /// From `find_online_meeting`.
     pub meeting_id: String,
     /// The short `nl_…` handle a previous page of this same tool returned as
     /// `next_link`, passed back unchanged with the same `meeting_id`.
@@ -174,6 +178,7 @@ pub struct ListReportsParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GetReportParams {
+    /// From `find_online_meeting`.
     pub meeting_id: String,
     /// An attendance report id from `list_attendance_reports`.
     pub report_id: String,
@@ -186,6 +191,7 @@ pub struct GetReportParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListInsightsParams {
+    /// From `find_online_meeting`.
     pub meeting_id: String,
     /// The short `nl_…` handle a previous page of this same tool returned as
     /// `next_link`, passed back unchanged with the same `meeting_id`.
@@ -195,6 +201,7 @@ pub struct ListInsightsParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GetInsightParams {
+    /// From `find_online_meeting`.
     pub meeting_id: String,
     /// An AI insight id from `list_meeting_ai_insights`.
     pub insight_id: String,
