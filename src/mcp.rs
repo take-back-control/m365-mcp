@@ -2383,6 +2383,8 @@ fn refuse_session_less(context: &RequestContext<RoleServer>) -> Result<(), Error
 #[allow(unknown_lints, clippy::unused_async_trait_impl)]
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for M365McpService {
+    // `call` moves into the router; there is nothing to release earlier.
+    #[allow(clippy::significant_drop_tightening)]
     async fn call_tool(
         &self,
         mut request: rmcp::model::CallToolRequestParams,

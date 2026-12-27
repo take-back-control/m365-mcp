@@ -28,10 +28,7 @@ percent-encoding = "2.3"
 quick-xml = { version = "0.42", features = ["escape-html"] }
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-rmcp = { version = "=3.9.0", features = ["transport-streamable-http-server"] }
-# rmcp declares its proc-macro dependency with a semver range; pin the
-# matching macro release so a newer incompatible macro cannot be selected.
-rmcp-macros = "=3.9.0"
+rmcp = { version = "3.17", features = ["transport-streamable-http-server"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # One crate, for one job: keying the introspection cache by a digest instead

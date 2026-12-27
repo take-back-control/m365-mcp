@@ -18,8 +18,6 @@ cargo deny check
   together.
 - For a Clippy lint newer than 1.93, write
   `#[allow(unknown_lints, clippy::the_lint)]`.
-- `rmcp` and `rmcp-macros` are both pinned to `=3.9.0`; other combinations do
-  not compile.
 - An advisory ignore goes into both `deny.toml` and `osv-scanner.toml`, with a
   reason. For a crate feature, prove that it is absent with `cargo tree -e features`.
 

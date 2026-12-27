@@ -118,6 +118,8 @@ impl CappedSessionManager {
     pub fn with_limits(limit: usize, keep_alive: Duration) -> Self {
         let mut inner = LocalSessionManager::default();
         inner.session_config.keep_alive = Some(keep_alive);
+        // The default keeps every finished answer in memory for a minute.
+        inner.session_config.completed_cache_ttl = std::time::Duration::ZERO;
         Self {
             inner,
             limit,

@@ -13,6 +13,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- MCP library rmcp 3.17. A session no longer ends while a request is running, and a malformed request is answered with 400.
 - Sessions share one tool list instead of each holding a copy.
 - An unknown command-line option stops the start.
 
