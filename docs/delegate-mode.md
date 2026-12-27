@@ -25,10 +25,10 @@ signed in) and directory lookups. The write tools:
 | `reply_on_behalf` / `reply_all_on_behalf` / `forward_on_behalf` | `POST /users/{principal}/messages/{id}/reply` · `replyAll` · `forward`, `from` = principal |
 | `create_draft` | `POST /users/{principal}/messages` — in the principal's Drafts, never sent |
 | `create_reply_draft` / `create_reply_all_draft` | `POST /users/{principal}/messages/{id}/createReply` · `createReplyAll`, then one `PATCH /users/{principal}/messages/{draft}` putting `body` above the quoted original and setting the marker — never sent |
-| `update_draft` | guard `GET`, then `PATCH /users/{principal}/messages/{draft}`: replaces the draft's own text, keeps the quote byte for byte, refreshes the marker; optional `subject`, `to`, `cc` |
+| `update_draft` | guard `GET`, then `PATCH /users/{principal}/messages/{draft}`: replaces the draft's own text, keeps the quote byte for byte, refreshes the marker; optional `subject`, `to`, `cc`; without `body` only those change |
 | `delete_draft` | guard `GET`, then `DELETE /users/{principal}/messages/{draft}` |
 | `adopt_draft` | lineage check (ledger record, `GET` of the old draft answering 404 or in Deleted Items, `GET` of the new one), then one `PATCH /users/{principal}/messages/{draft}` with `If-Match` that sets only the marker |
-| `create_event` / `update_event` / `delete_event` | `/users/{principal}/calendar/events[/{id}]`; organiser is the principal |
+| `create_event` / `update_event` / `delete_event` | `/users/{principal}/calendar/events[/{id}]`; organiser is the principal; `create_event` takes `recurrence` and `online_meeting` |
 | `respond_to_event` | `POST /users/{principal}/calendar/events/{id}/accept` · `tentativelyAccept` · `decline` |
 | `send_chat_message` | `POST /chats/{id}/messages` — as the delegate, never as the principal. On its own router (`chat_send_router` in `teams_write.rs`), present on every delegate mount: without `M365_MCP_TEAMS_WRITE` only a configured actor may call it; with it, it is an own-account write that anybody signed in may use, as themselves |
 
@@ -41,6 +41,8 @@ and HTML with no block markup, become one `<div>` per paragraph (paragraphs
 split at blank lines, a single newline as `<br>`) each followed by a blank
 line. HTML that already spaces itself (`MsoNormal`/`<o:p>`, or `<div>` blocks)
 is written unchanged, so writing back what `get_draft` returned adds nothing.
+Without `body_type`, a body with a known HTML tag or a character entity is HTML
+and any other is text.
 
 **Agent drafts.** Every draft `create_draft`, `create_reply_draft`,
 `create_reply_all_draft` and `update_draft` write carries one single-value
@@ -69,7 +71,8 @@ the draft's own text, unwrapped, and `suspicious` is the only warning.
 deleting it and creating a new one: new id, new `createdDateTime`, no marker
 (Apple Mail also in a new conversation). Outlook on the web edits in place and
 keeps the marker. So every draft write also leaves a record in the **draft
-ledger** (`src/draft_ledger.rs`), per tenant and mailbox: the draft's id, its
+ledger** (`src/draft_ledger.rs`), except an `update_draft` without `body` on a
+draft that has none; per tenant and mailbox: the draft's id, its
 `conversationId`, its subject without `RE:`/`AW:`/`WG:`/`FW:`/`FWD:` prefixes,
 its To and Cc, the agent's own text as plain text (at most 20 000 characters),
 who wrote it and when. Records expire 30 days after the last write; at most

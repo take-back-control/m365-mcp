@@ -166,9 +166,9 @@ pub struct FindMeetingTimesParams {
 pub struct ListEventInstancesParams {
     /// A recurring event's id (its series master), from `list_events`.
     pub event_id: String,
-    /// Start of the window, ISO 8601; with no offset it is UTC.
+    /// Start of the window, a day or ISO 8601; with no offset it is UTC.
     pub start: String,
-    /// End of the window, ISO 8601; with no offset it is UTC.
+    /// End of the window, a day or ISO 8601; with no offset it is UTC.
     pub end: String,
     /// Occurrences per page, 1 to 50. Defaults to 25. The page size is fixed
     /// by the first page.
@@ -190,19 +190,19 @@ pub struct EventIdParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GetRemindersParams {
-    /// Start of the window, ISO 8601; with no offset it is UTC.
+    /// Start of the window, a day or ISO 8601; with no offset it is UTC.
     pub start: String,
-    /// End of the window, ISO 8601; with no offset it is UTC.
+    /// End of the window, a day or ISO 8601; with no offset it is UTC.
     pub end: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListEventChangesParams {
-    /// Start of the calendar window, ISO 8601; with no offset it is UTC.
+    /// Start of the calendar window, a day or ISO 8601; with no offset it is UTC.
     /// Repeat the same window on every call of one traversal.
     pub start: String,
-    /// End of the calendar window, ISO 8601; with no offset it is UTC.
+    /// End of the calendar window, a day or ISO 8601; with no offset it is UTC.
     pub end: String,
     /// Events per page, 1 to 100. Defaults to 50. Fixed by the first page.
     #[schemars(range(min = 1, max = MAX_CHANGES_TOP), extend("default" = DEFAULT_CHANGES_TOP))]
@@ -638,20 +638,25 @@ fn local_window(start: &str, end: &str, zone: &str) -> Result<(Value, Value), Er
     ))
 }
 
-/// One bound of a UTC window: RFC 3339 with an offset, or a local time with
-/// none, read as UTC.
-fn utc_bound(raw: &str, name: &str) -> Result<chrono::DateTime<chrono::Utc>, ErrorData> {
+/// One bound of a UTC window: RFC 3339 with an offset, a local time with
+/// none, read as UTC, or a day alone, which is its first moment.
+pub fn utc_bound(raw: &str, name: &str) -> Result<chrono::DateTime<chrono::Utc>, ErrorData> {
     chrono::DateTime::parse_from_rfc3339(raw.trim())
         .map(|at| at.with_timezone(&chrono::Utc))
         .or_else(|_| {
             chrono::NaiveDateTime::parse_from_str(raw.trim(), "%Y-%m-%dT%H:%M:%S%.f")
                 .map(|at| at.and_utc())
         })
+        .or_else(|_| {
+            raw.trim()
+                .parse::<chrono::NaiveDate>()
+                .map(|day| day.and_time(chrono::NaiveTime::MIN).and_utc())
+        })
         .map_err(|_| {
             ErrorData::invalid_params(
                 format!(
-                    "{name} must be an ISO 8601 date and time like 2026-11-12T09:00:00Z; with no \
-                     offset it is read as UTC"
+                    "{name} must be a day such as 2026-11-12 or an ISO 8601 date and time like \
+                     2026-11-12T09:00:00Z; with no offset it is read as UTC"
                 ),
                 None,
             )

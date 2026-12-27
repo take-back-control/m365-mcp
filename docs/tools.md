@@ -4,7 +4,7 @@
 |---|---|
 | `whoami` | Graph `/me` |
 | `list_mail_folders` | Inbox / Drafts / custom, one level at a time: `parent` lists a folder's subfolders; `complete` and `next_link` |
-| `list_messages` | `folder=inbox` (default), `drafts`, `sentitems`, `all`, or a folder id |
+| `list_messages` | `folder=inbox` (default), `drafts`, `sentitems`, `all`, or a folder id; `note` gives the `skip` for the next page when more exist |
 | `get_message` | sandboxed text body in windows of 40,000 characters (`text_offset`, `textNextOffset`), plus `links` (each `text`, `url`, `host`, `cloudFile`; at most 50, `linksTruncated`), because the text body drops link targets and a document shared as a cloud link is not an attachment |
 | `search_messages` | Graph `$search` |
 | `get_unread_summary` | Inbox unread count + newest |
@@ -13,7 +13,7 @@
 | `list_calendars` / `list_events` | calendars / default-calendar occurrences, paged |
 | `get_event` | occurrence identity, RSVP/cancellation, attendees, recurrence, invitation text and join link |
 | `chats_unread_summary` | briefing: unread chats — one-to-one, group and meeting — one page |
-| `list_chats` | every chat, read and unread, paged |
+| `list_chats` | every chat, read and unread, with its `members`, paged |
 | `list_chat_messages` | one chat's messages, paged, optional `[start, end)` window |
 | `list_joined_teams` | `/me/joinedTeams` only |
 | `list_channels` | one team's channels |
@@ -120,7 +120,7 @@ changes their own settings, never the principal's.
 | Tool | Graph call | Notes |
 |---|---|---|
 | `get_mailbox_settings` | `GET /me/mailboxSettings` | automatic replies with `sendingNow` (null when the window is not in UTC), working hours, time zone, language, formats, delegate meeting delivery, user purpose; reply texts wrapped |
-| `set_automatic_replies` | `PATCH /me/mailboxSettings` | write, **open-world**: once on, replies go to whoever writes. `status` disabled/alwaysEnabled/scheduled; scheduled needs `start`, `end` (local, no offset) and `time_zone`; texts are plain text, escaped into HTML here; `external_audience` none/contactsOnly/all |
+| `set_automatic_replies` | `PATCH /me/mailboxSettings` | write, **open-world**: once on, replies go to whoever writes. `status` disabled/alwaysEnabled/scheduled; scheduled needs `start`, `end` (local, no offset) and `time_zone`; texts are plain text, escaped into HTML here; `external_audience` none/contactsOnly/all; `note` when an older text is now in use |
 | `update_mailbox_settings` | `PATCH /me/mailboxSettings` | write; working days/hours/zone, mailbox time zone, locale, date and time formats, `delegate_meeting_messages` |
 
 Only fields given are sent; a write answers with the settings Graph reports
@@ -136,7 +136,7 @@ so a delegate manages their own tasks, never the principal's.
 | Tool | Graph call | Notes |
 |---|---|---|
 | `list_task_lists` | `GET /me/todo/lists` | paged |
-| `list_tasks` | `GET /me/todo/lists/{id}/tasks`, `$top` | paged; `status` `open` sends `$filter=status ne 'completed'`, a single status `status eq '…'` |
+| `list_tasks` | `GET /me/todo/lists/{id}/tasks`, `$top` | paged; `status` `open` sends `$filter=status ne 'completed'`, a single status `status eq '…'`; `due_before` is applied here to each page |
 | `get_task` | `GET /me/todo/lists/{id}/tasks/{id}` | body as wrapped text, capped 20000 chars |
 | `create_task_list` | `POST /me/todo/lists` | write |
 | `create_task` | `POST /me/todo/lists/{id}/tasks` | write; `due` (date or local time) and `reminder_at` need `time_zone` |
@@ -281,7 +281,7 @@ actor, in the principal's calendar; on an owner mount the user's own.
 |---|---|---|
 | `get_schedule` | Free/busy for 1–20 addresses over a local window; `availabilityView` digits, busy items (subject/location wrapped), working hours; times in UTC | `POST {base}/calendar/getSchedule` (read-only POST) |
 | `find_meeting_times` | Suggested slots for the organiser and attendees, with confidence and availability; nothing booked | `POST {base}/findMeetingTimes` (read-only POST) |
-| `list_event_instances` | Occurrences and exceptions of a series in a window; pages with `nl_` handles | `GET {base}/events/{id}/instances` |
+| `list_event_instances` | Occurrences and exceptions of a series in a window (days or ISO 8601); pages with `nl_` handles | `GET {base}/events/{id}/instances` |
 | `list_event_attachments` | Attachment metadata (never the bytes), `kind` file/item/reference | `GET {base}/events/{id}/attachments?$select=…` |
 | `get_reminders` | Reminders firing in a window, UTC | `GET {base}/reminderView(startDateTime='…',endDateTime='…')` |
 | `list_event_changes` | calendarView delta: baseline, then `delta_link` (7 days, in memory) for changes; `present`/`deleted` | `GET {base}/calendarView/delta`, `Prefer: odata.maxpagesize` |
@@ -396,7 +396,7 @@ reads and writes the delegate's Planner, never the principal's. Scopes: `Tasks.R
 
 | Tool | What it does |
 |---|---|
-| `list_my_planner_tasks` | Tasks assigned to the signed-in user across all plans (`/me/planner/tasks`), paged |
+| `list_my_planner_tasks` | Tasks assigned to the signed-in user across all plans (`/me/planner/tasks`), paged; `status: open` leaves out completed ones, page by page |
 | `list_my_plans` | Plans shared with the signed-in user (`/me/planner/plans`), paged |
 | `list_plan_tasks` | Every task in one plan, paged |
 | `list_plan_buckets` | The buckets of one plan, paged |
@@ -495,6 +495,10 @@ Every other `writing_for` write (contacts, mail triage, scheduling) opens to
 him the same way. A configured delegate is unchanged (the principal's mailbox
 under `/users/{principal}`), anybody else is still refused, and the
 `*_on_behalf` sends stay delegate-only because they set `from` and `sender`.
+
+`create_event` takes `recurrence` (daily, weekly or monthly, `interval`, weekly
+`days_of_week`, and `until` or `count`) and `online_meeting: true` for a Teams
+meeting.
 
 **It adds these tools:**
 

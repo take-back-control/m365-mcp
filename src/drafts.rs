@@ -19,7 +19,7 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
 
-use crate::content_sandbox::{sandbox, sandbox_named, strip_html};
+use crate::content_sandbox::{decode_entities, sandbox, sandbox_named, strip_html};
 use crate::untrusted::is_address;
 
 /// The marker's MAPI named property: a GUID generated once for this server,
@@ -390,6 +390,50 @@ const BLOCK_TAGS: &[&str] = &[
     "pre",
     "hr",
 ];
+
+/// Other tags that also show a body was written as HTML.
+const OTHER_TAGS: &[&str] = &[
+    "html", "body", "a", "b", "i", "u", "s", "em", "strong", "span", "font", "code", "img",
+    "small", "strike", "sub", "sup", "del", "ins", "mark", "center", "section", "article", "dl",
+    "dt", "dd", "tr", "td", "th", "big", "q", "cite", "abbr",
+];
+
+/// Whether a body given without a type is HTML: it holds a known tag or a
+/// character entity. `x <10 and y> 5` and `a <b and c = 2 then d> 3` are text.
+/// A closing tag settles it: no comparison looks like one.
+pub fn looks_like_html(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    let tag = BLOCK_TAGS.iter().chain(OTHER_TAGS).any(|tag| {
+        if lower.contains(&format!("</{tag}>")) {
+            return true;
+        }
+        let mut from = 0;
+        while let Some(start) = find_open_tag(&lower, tag, from) {
+            from = start + 1 + tag.len();
+            // Up to the next `<`, or many unclosed tags would take very long.
+            let Some(end) = lower[from..].find(['<', '>']) else {
+                return false;
+            };
+            if lower[from + end..].starts_with('<') {
+                continue;
+            }
+            let attributes = lower[from..from + end].trim_end_matches('/');
+            let Some(first) = attributes.split_whitespace().next() else {
+                return true;
+            };
+            // `name=value` in one word; a comparison is `c = 2` or `x == 3`.
+            if first.split_once('=').is_some_and(|(name, value)| {
+                name.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && !value.is_empty()
+                    && !value.starts_with('=')
+            }) {
+                return true;
+            }
+        }
+        false
+    });
+    tag || decode_entities(body) != body
+}
 
 fn has_block_markup(html: &str) -> bool {
     let lower = html.to_ascii_lowercase();
@@ -785,6 +829,42 @@ pub mod tests {
             "<div><b>x</b></div>\r\n<div><br></div>\r\n"
         );
         assert_eq!(reply_markup("plain", false, false), "plain\r\n\r\n");
+    }
+
+    #[test]
+    fn a_body_without_a_type_is_html_only_with_a_known_tag_or_an_entity() {
+        for html in [
+            "<p>a</p>",
+            "a<br/>b",
+            "see <A href=\"https://kanjo.sg\">this</a>",
+            "x <i>y</i>",
+            "5 &lt; 6",
+            "it&#39;s",
+            "the <del>old</del> price",
+            "a <mark>new</mark> one",
+            "<section>a</section>",
+            "<dl><dt>a</dt></dl>",
+            "<center>a</center>",
+            "<p class = \"x\">Hi</p>",
+            "<td nowrap>a</td>",
+        ] {
+            assert!(looks_like_html(html), "{html}");
+        }
+        for text in [
+            "if x <10 and y> 5 & z",
+            "a <b and c> d",
+            "Mara <mara@kanjo.sg>",
+            "R&D; AT&T, then; more",
+            "travel <12k.",
+            "<b",
+            "if a <b and c = 2 then d> 3",
+            "if i <u && x == 3 -> y",
+            "if i <u x==3 -> y",
+            "salt&pepper; then x <10 and y> 5.",
+            "M&As; then x <10 and y> 5.",
+        ] {
+            assert!(!looks_like_html(text), "{text}");
+        }
     }
 
     /// Outlook's `p {margin:0}` renders `<p>` paragraphs as one block with no

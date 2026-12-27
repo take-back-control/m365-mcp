@@ -431,14 +431,16 @@ async fn calendar_inventory_pages_without_changing_its_existing_items_shape() {
 
 #[tokio::test]
 async fn calendar_bad_pages_are_errors_and_unsafe_continuations_are_incomplete() {
-    for tool in ["list_calendars", "list_events"] {
+    for (tool, given) in [("list_calendars", json!({})), ("list_events", window())] {
         for bad in [
             json!({}),
             json!({"value": null}),
             json!({"value": [], "@odata.nextLink": 42}),
         ] {
             let graph = graph(vec![(200, bad)]).await;
-            assert!(session(&graph).await.call(tool, window()).await.is_err());
+            let client = session(&graph).await;
+            assert!(client.call(tool, given.clone()).await.is_err());
+            assert_eq!(graph.seen().len(), 1);
         }
         for unsafe_link in [
             "https://attacker.example/v1.0/me/calendarView?$skiptoken=one",
@@ -452,7 +454,7 @@ async fn calendar_bad_pages_are_errors_and_unsafe_continuations_are_incomplete()
             )])
             .await;
             let client = session(&graph).await;
-            let page = client.expect(tool, window()).await;
+            let page = client.expect(tool, given.clone()).await;
             assert_eq!(page["complete"], false);
             assert!(page["next_link"].is_null());
             assert!(
@@ -461,12 +463,21 @@ async fn calendar_bad_pages_are_errors_and_unsafe_continuations_are_incomplete()
                     .unwrap()
                     .contains("refused")
             );
-            let mut args = window();
+            let mut args = given.clone();
             args["next_link"] = json!(unsafe_link);
             assert!(client.call(tool, args).await.is_err());
             assert_eq!(graph.seen().len(), 1);
         }
     }
+}
+
+#[tokio::test]
+async fn an_argument_the_tool_does_not_have_is_refused_before_graph() {
+    let graph = graph(vec![(200, json!({"value": []}))]).await;
+    let client = session(&graph).await;
+    let error = client.call("list_calendars", window()).await.unwrap_err();
+    assert!(error.contains("no argument `end`, `start`"), "{error}");
+    assert!(graph.seen().is_empty());
 }
 
 #[tokio::test]

@@ -358,6 +358,28 @@ async fn instances_page_by_handle_on_the_encoded_event() {
     }
 }
 
+/// The same days `list_events` takes, read as midnight UTC.
+#[tokio::test]
+async fn a_window_takes_plain_days() {
+    let (graph, session) =
+        family_stub(vec![(200, json!({"value": []}))], None, Some(JORDAN), ON).await;
+    let mut arguments = json!({"event_id": EVENT, "start": "2027-03-20", "end": "2027-04-13"});
+    let page = session
+        .expect("list_event_instances", arguments.clone())
+        .await;
+    assert_eq!(
+        page["window"],
+        json!({"start": "2027-03-20T00:00:00Z", "end": "2027-04-13T00:00:00Z"})
+    );
+    arguments["end"] = json!("April");
+    let error = session
+        .call("list_event_instances", arguments)
+        .await
+        .unwrap_err();
+    assert!(error.contains("a day such as"), "{error}");
+    assert_eq!(graph.seen().len(), 1);
+}
+
 #[tokio::test]
 async fn an_event_id_that_could_leave_its_segment_is_refused_before_graph() {
     let (graph, session) =

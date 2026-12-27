@@ -2,10 +2,28 @@
 
 All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.19.0] - 2026-12-28
+
+### Added
+
+- `create_event` can create a recurring series (`recurrence`: daily, weekly or monthly, until a day or for a number of times) and a Teams meeting (`online_meeting`).
+- `list_chats` returns the members of each chat, so that a one-to-one chat can be recognised.
+- `list_my_planner_tasks` takes `status: open` to leave out completed tasks.
+- `list_tasks` takes `due_before` to return only tasks due before a day.
+
+### Changed
+
+- `update_draft` can change only the subject or the recipients; `body` is optional.
+- `list_messages` says when more messages exist and how to get them.
+- `set_automatic_replies` says when an older text is switched on again.
+- `list_event_instances`, `get_reminders` and `list_event_changes` take a day such as `2026-12-31` as `start` and `end`.
+- A "not found" error says what to do next.
+- An argument the tool does not have stops the call, and the answer lists the valid names. Before, it was dropped and the call reported success.
 
 ### Fixed
 
+- `update_draft` and the reply drafts no longer lose text such as `<10 and y>` or blank lines when `body_type` is not given.
+- `chats_unread_summary` looks at the chats with the newest messages.
 - `list_events` says that a day alone, or a time without an offset, is in UTC, so that an AI gives the user's own offset and misses no event.
 - An error no longer repeats an oversized argument in full.
 

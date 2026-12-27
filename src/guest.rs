@@ -1201,6 +1201,35 @@ fn drive_is_optional(schema: &Map<String, Value>) -> bool {
 }
 
 impl M365McpService {
+    /// **A tenant on a home-only tool is refused, not ignored**, and before
+    /// the general check for unknown arguments, which cannot say which tools
+    /// reach a guest tenant.
+    pub fn refuse_tenant_at_home(
+        &self,
+        name: &str,
+        arguments: Option<&Map<String, Value>>,
+    ) -> Result<(), ErrorData> {
+        let home_only = self.guests().is_some()
+            && self.advertised(name).is_some_and(|tool| {
+                !tool
+                    .input_schema
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .is_some_and(|properties| properties.contains_key("tenant"))
+            });
+        if home_only && arguments.is_some_and(|arguments| arguments.contains_key("tenant")) {
+            return Err(ErrorData::invalid_params(
+                format!(
+                    "{name} works in the home tenant only and takes no tenant argument; only \
+                     the file, SharePoint, Teams, Planner and OneNote tools reach a guest \
+                     tenant"
+                ),
+                None,
+            ));
+        }
+        Ok(())
+    }
+
     /// Takes `tenant` out of a guest-capable call's arguments and, when it
     /// names a guest tenant, returns the context with that tenant's token for
     /// the same user in place of the home one and the scope that binds every
@@ -1224,23 +1253,6 @@ impl M365McpService {
             .and_then(Value::as_object)
             .is_some_and(|properties: &Map<String, Value>| properties.contains_key("tenant"));
         if !takes_tenant {
-            // **A tenant on a home-only tool is refused, not ignored.** Some
-            // older parameter structs accept unknown fields, and a mail or
-            // Teams call naming a guest tenant would otherwise run at home
-            // while the caller believes it ran there.
-            if arguments
-                .as_ref()
-                .is_some_and(|arguments| arguments.contains_key("tenant"))
-            {
-                return Err(ErrorData::invalid_params(
-                    format!(
-                        "{name} works in the home tenant only and takes no tenant argument; only \
-                         the file, SharePoint, Teams, Planner and OneNote tools reach a guest \
-                         tenant"
-                    ),
-                    None,
-                ));
-            }
             return Ok((ctx, None));
         }
         let requested = arguments

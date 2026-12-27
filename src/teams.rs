@@ -383,6 +383,15 @@ pub fn unfiltered_page(
     Ok(page)
 }
 
+/// Drops the items `keep` refuses from a page Graph has answered. The paging
+/// fields stay as they are.
+pub fn retain_items(page: &mut Value, keep: impl Fn(&Value) -> bool) {
+    if let Some(items) = page["items"].as_array_mut() {
+        items.retain(keep);
+        page["returned_count"] = json!(page["items"].as_array().map_or(0, Vec::len));
+    }
+}
+
 const fn traversal_note(has_cursor: bool, graph_offered_more: bool) -> &'static str {
     match (graph_offered_more, has_cursor) {
         (false, _) => {
@@ -469,6 +478,9 @@ fn chat_deep_link(chat_id: &str) -> Option<String> {
 /// in the URL whose chats these are.
 const CHATS_PATH: &str = "/me/chats";
 
+/// Members shown per chat, so that a page of large chats stays a small result.
+const MAX_LISTED_MEMBERS: usize = 25;
+
 /// The two spellings of that one collection: the route issued, and the route
 /// Microsoft's documented `@odata.nextLink` examples come back on. See
 /// [`validated_cursor`] for where that second spelling comes from.
@@ -493,7 +505,7 @@ pub fn list_chats_request(top: Option<u32>, next_link: Option<&str>) -> Result<S
     }
     Ok(format!(
         "{CHATS_PATH}{}",
-        query(&[("$top", top.to_string())])
+        query(&[("$expand", "members".to_owned()), ("$top", top.to_string())])
     ))
 }
 
@@ -512,6 +524,8 @@ pub fn list_chats_response(data: &Value) -> Result<Value, ErrorData> {
                            list_joined_teams, list_channels and list_channel_messages. No \
                            message content is read by this tool: call list_chat_messages for a \
                            chat's messages.",
+            "members": "May be incomplete or empty: Graph documents at most 25 members in one \
+                        response, whatever the page size.",
         }),
     )
 }
@@ -525,10 +539,24 @@ fn summarize_chat_entry(chat: &Value) -> Value {
         chat.get("webUrl"),
         chat_deep_link(str_field(chat, "id")),
     );
+    let members: Vec<Value> = chat
+        .get("members")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(MAX_LISTED_MEMBERS)
+        .map(|member| {
+            untrusted.email_address(&json!({
+                "name": member.get("displayName"),
+                "address": member.get("email"),
+            }))
+        })
+        .collect();
     json!({
         "id": field(chat, "id"),
         "chatType": field(chat, "chatType"),
         "topic": untrusted.text(chat.get("topic"), "topic"),
+        "members": members,
         "createdAt": field(chat, "createdDateTime"),
         "lastUpdatedAt": field(chat, "lastUpdatedDateTime"),
         "webUrl": web_url,
@@ -1875,6 +1903,33 @@ pub mod tests {
         assert_eq!(second["items"][0]["id"], json!("19:c50@thread.v2"));
     }
 
+    /// A one-to-one chat has no topic: its members are what tells it apart.
+    #[tokio::test]
+    async fn list_chats_names_the_people_in_a_chat() {
+        let mut one = chat("19:aaa_bbb@unq.gbl.spaces", "2026-09-01T10:00:00Z");
+        one["chatType"] = json!("oneOnOne");
+        one["topic"] = Value::Null;
+        one["members"] = json!([
+            {"displayName": "Jonas Weber", "email": "jonas.weber@kanjo.sg", "userId": "u1"},
+            {"displayName": "Mara", "email": null},
+        ]);
+        let graph = graph(vec![(200, json!({"value": [one]}))]).await;
+        let page = session(&graph).await.expect("list_chats", json!({})).await;
+        assert!(
+            graph.last_request().contains("%24expand=members"),
+            "{}",
+            graph.last_request()
+        );
+        assert_eq!(
+            page["items"][0]["members"],
+            json!([
+                {"name": "<email:name trust=\"external\">Jonas Weber</email:name>", "address": "jonas.weber@kanjo.sg"},
+                {"name": "<email:name trust=\"external\">Mara</email:name>", "address": null},
+            ])
+        );
+        assert!(page["coverage"]["members"].is_string(), "{page}");
+    }
+
     /// `chats_unread_summary` exists to drop the chats the user has read.
     /// **This tool must not**, or the fifty-first chat is unreachable whenever
     /// it happens to have been read.
@@ -2273,6 +2328,35 @@ pub mod tests {
         let page = session.expect("list_messages", json!({"top": 30})).await;
         assert!(graph.last_request().contains("%24top=30"));
         assert!(page.get("note").is_none(), "{page}");
+    }
+
+    #[tokio::test]
+    async fn list_messages_says_how_to_read_on_when_more_exist() {
+        let graph = graph(vec![
+            (
+                200,
+                json!({
+                    "value": [{"id": "m1"}, {"id": "m2"}],
+                    "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/messages?$skip=99",
+                }),
+            ),
+            (404, json!({"error": {"code": "ErrorItemNotFound"}})),
+        ])
+        .await;
+        let session = session(&graph).await;
+        let page = session
+            .expect("list_messages", json!({"top": 1000, "skip": 40}))
+            .await;
+        let note = page["note"].as_str().unwrap();
+        assert!(note.contains("used 50"), "{note}");
+        assert!(note.contains("skip: 42"), "{note}");
+        // And a message that is gone says what to do.
+        let error = session
+            .call("get_message", json!({"id": "nope"}))
+            .await
+            .unwrap_err();
+        assert!(error.contains("resource not found"), "{error}");
+        assert!(error.contains("get a current id"), "{error}");
     }
 
     /// A quoted phrase reaches Graph as a phrase, and a cut-off result says so.

@@ -210,7 +210,7 @@ fn canonical_audience(raw: &str) -> String {
 /// A `dateTimeTimeZone` as an instant, **only when its zone is UTC**. Any
 /// other zone would need a conversion this server does not carry, and a
 /// guess is how `sendingNow` would claim replies are off while they are on.
-fn utc(value: Option<&Value>) -> Option<chrono::DateTime<chrono::Utc>> {
+pub fn utc(value: Option<&Value>) -> Option<chrono::DateTime<chrono::Utc>> {
     let value = value?;
     let zone = value.get("timeZone").and_then(Value::as_str)?;
     if !(zone.eq_ignore_ascii_case("UTC") || zone.eq_ignore_ascii_case("Etc/UTC")) {

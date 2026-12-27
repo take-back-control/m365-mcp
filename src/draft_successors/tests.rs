@@ -608,6 +608,33 @@ async fn jordans_own_draft_beside_a_live_agent_draft_is_never_adopted() {
     assert!(!patched, "nothing was written to Jordan's draft");
 }
 
+/// Changing only a recipient keeps the owner's edit in the draft, and what the
+/// agent last wrote on record.
+#[tokio::test]
+async fn an_update_without_a_body_keeps_the_text_and_the_recorded_one() {
+    let (graph, session) = mailbox().await;
+    let created = session
+        .expect(
+            "create_draft",
+            json!({"subject": "Numbers", "to": ["aiko.tan@kanjo.sg"], "body": "Agent text."}),
+        )
+        .await;
+    let id = created["id"].as_str().unwrap().to_owned();
+    graph.web_edit(&id, "Jordan's text.");
+    let read = session.expect("get_draft", json!({"draft_id": id})).await;
+    session
+        .expect(
+            "update_draft",
+            json!({"draft_id": id, "expected_change_key": read["changeKey"],
+                   "to": ["petra.klein@kanjo.sg"]}),
+        )
+        .await;
+    let after = session.expect("get_draft", json!({"draft_id": id})).await;
+    assert_eq!(after["to"], json!(["petra.klein@kanjo.sg"]));
+    assert_eq!(after["replyText"], read["replyText"]);
+    assert_eq!(after["lastAgentText"], json!("Agent text."));
+}
+
 /// **d) Archived, not replaced.** An agent draft moved to Archive keeps its
 /// immutable id, so it still reads and updates, and a same-subject draft in
 /// Drafts is not called its successor.
