@@ -2,6 +2,12 @@
 
 All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `list_events` says that a day alone, or a time without an offset, is in UTC, so that an AI gives the user's own offset and misses no event.
+
 ## [0.18.0] - 2026-12-27
 
 ### Added

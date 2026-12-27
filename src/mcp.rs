@@ -833,8 +833,9 @@ pub struct ListCalendarsParams {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ListEventsParams {
-    /// ISO-8601 datetime, or a day for its first moment; an omitted offset
-    /// means UTC, as in Graph. Defaults to now on page one.
+    /// ISO-8601 datetime with the user's offset (`2026-12-31T00:00:00+08:00`).
+    /// Without an offset, and for a day alone, it is UTC, which can miss
+    /// events of the user's own day. Defaults to now on page one.
     /// On continuation, repeat the returned `window.start`.
     pub start: Option<String>,
     /// Exclusive, in the same forms. Defaults to seven days after `start`
