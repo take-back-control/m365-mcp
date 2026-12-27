@@ -150,8 +150,9 @@ pub struct FindMeetingTimesParams {
     /// Most suggestions to return, 1 to 20. Defaults to 5.
     #[schemars(range(min = 1, max = MAX_CANDIDATES), extend("default" = DEFAULT_CANDIDATES))]
     pub max_candidates: Option<u32>,
-    /// `work` (the default: working hours), `personal` (working hours and
-    /// weekends) or `unrestricted` (any hour).
+    /// `work` (the default: your own working hours; `get_schedule` shows those
+    /// of the others), `personal` (working hours and weekends) or
+    /// `unrestricted` (any hour).
     pub activity_domain: Option<String>,
     /// True when the organiser need not attend.
     pub is_organizer_optional: Option<bool>,

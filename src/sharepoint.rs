@@ -1613,6 +1613,19 @@ pub fn file_response(
     let mime = summary["mimeType"].as_str().unwrap_or_default().to_owned();
     summary["contentBase64"] = Value::Null;
     summary["bytesRead"] = json!(bytes.len());
+    add_text(&mut summary, &mime, bytes, text_offset, document);
+    summary
+}
+
+/// Adds one window of a file's text to `summary`, or a null `text` when it has
+/// none.
+pub fn add_text(
+    summary: &mut Value,
+    mime: &str,
+    bytes: &[u8],
+    text_offset: usize,
+    document: Option<&(Format, Result<Arc<Extracted>, String>)>,
+) {
     summary["textSource"] = Value::Null;
     summary["extractionTruncated"] = Value::Bool(false);
     summary["extractionError"] = Value::Null;
@@ -1628,7 +1641,7 @@ pub fn file_response(
             summary["extractionError"] = Value::String(reason.wrapped);
             None
         }
-        None => is_text_type(&mime)
+        None => is_text_type(mime)
             .then(|| std::str::from_utf8(bytes).ok())
             .flatten()
             .inspect(|_| summary["textSource"] = json!("file")),
@@ -1660,7 +1673,6 @@ pub fn file_response(
         summary["textNextOffset"] = Value::Null;
         summary["textTotalChars"] = Value::Null;
     }
-    summary
 }
 
 fn is_text_type(mime: &str) -> bool {

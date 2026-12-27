@@ -2,6 +2,22 @@
 
 All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `download_attachment` returns the text of a text file or of a Word, Excel, PowerPoint, OpenDocument or PDF file with `as_text`.
+- Messages show `replyTo` when it differs from the sender. Outlook sends a reply there, and the reply tools now say so.
+
+### Changed
+
+- A call that lacks fields inside an object or a list is told all of them at once.
+- `find_meeting_times` says that only your own working hours count, and `update_event` that `forward_event` adds people.
+
+### Fixed
+
+- The text of an HTML message leaves out comments, text for Outlook only and the page title.
+
 ## [0.19.0] - 2026-12-28
 
 ### Added

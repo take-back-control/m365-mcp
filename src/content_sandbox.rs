@@ -120,7 +120,7 @@ fn escape_matches(input: &str, needle: &str, escape: fn(&str) -> String) -> Stri
 
 /// Small dependency-free HTML-to-text pass for Graph message bodies.
 pub fn strip_html(html: &str) -> String {
-    let without_blocks = strip_block(&strip_block(html, "script"), "style");
+    let without_blocks = strip_unseen(html);
     let mut text = String::with_capacity(without_blocks.len());
     let bytes = without_blocks.as_bytes();
     let mut index = 0;
@@ -200,19 +200,38 @@ pub fn decode_entities(text: &str) -> String {
     output
 }
 
-fn strip_block(input: &str, tag: &str) -> String {
+/// Leaves out what a mail program does not show: comments, which also hold
+/// text for Outlook only, and scripts, styles and titles. One without an end
+/// runs to the end, as in a browser.
+fn strip_unseen(input: &str) -> String {
     let lower = input.to_ascii_lowercase();
-    let (open, close) = (format!("<{tag}"), format!("</{tag}>"));
     let mut output = String::with_capacity(input.len());
     let mut cursor = 0;
-    while let Some(offset) = lower[cursor..].find(&open) {
+    while let Some(offset) = lower[cursor..].find('<') {
         let start = cursor + offset;
         output.push_str(&input[cursor..start]);
-        let Some(length) = lower[start..].find(&close) else {
+        let tag = &lower[start..];
+        let end = if tag.starts_with("<!--") {
+            // `<!-->` is a whole comment.
+            tag[2..].find("-->").map(|at| at + 5)
+        } else if let Some(close) = [
+            ("<script", "</script>"),
+            ("<style", "</style>"),
+            ("<title", "</title>"),
+        ]
+        .iter()
+        .find_map(|(open, close)| tag.starts_with(open).then_some(close))
+        {
+            output.push(' ');
+            tag.find(close).map(|at| at + close.len())
+        } else {
+            output.push('<');
+            Some(1)
+        };
+        let Some(end) = end else {
             return output;
         };
-        output.push(' ');
-        cursor = start + length + close.len();
+        cursor = start + end;
     }
     output.push_str(&input[cursor..]);
     output
@@ -333,6 +352,13 @@ mod tests {
         assert_eq!(
             strip_html(r#"<p>ok <emoji id="yes" alt="👍" title="Yes"></emoji></p>"#),
             "ok 👍"
+        );
+        assert_eq!(
+            strip_html(
+                "<title>T</title>a<!-- x > y --><!--[if mso]><p>Outlook</p><![endif]-->b\
+                 <![if !mso]>c<![endif]><!-->d<!-- <style> -->e<!-- cut"
+            ),
+            "ab c de"
         );
         assert_eq!(
             strip_html("a<STYLE>x</Style>b<style>y</style>c<script>cut"),

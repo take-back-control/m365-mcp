@@ -99,7 +99,7 @@ default and 340 KB with every family on, so switch on only what you need.
 | `delete_task_attachment` | write · destructive | Remove one file attached to one of the signed-in user's own To Do tasks. |
 | `discard_checkout` | write · destructive | Discard the signed-in user's checkout of a file: the changes made while it was checked out are thrown away and the file is released. |
 | `dismiss_reminder` | write · additive | Dismiss the reminder of one event. |
-| `download_attachment` | read | Download one attachment by id. |
+| `download_attachment` | read | Download one attachment by id, or read its text with `as_text`. |
 | `edit_channel_message` | write · destructive · reaches others | Replace the text of one of your own messages, a thread root or, with `reply_id`, a reply, in a channel of a team you have joined. |
 | `edit_chat_message` | write · destructive · reaches others | Replace the text of one of your own messages in a Teams chat you are in. |
 | `filter_workbook_table` | write · additive | Filter an Excel table so only matching rows show: either `values` (a cell equal to one of them) or `criterion1` (a comparison such as >50, =Done, <>Closed)… |

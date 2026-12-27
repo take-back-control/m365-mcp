@@ -341,7 +341,7 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "Reply to the sender of one message in your own mailbox, as you. `comment` (text) goes above the quoted original. Sent once; if the outcome is reported unknown, look in your Sent Items first.",
+        description = "Reply to one message in your own mailbox, as you. It goes to `replyTo` when the message shows one, which can be someone other than `from`; else to the sender. `comment` (text) goes above the quoted original. Sent once; if the outcome is reported unknown, look in your Sent Items first.",
         annotations(
             title = "Reply",
             read_only_hint = false,
@@ -360,7 +360,7 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "Reply to the sender and every recipient of one message in your own mailbox, as you. `comment` (text) goes above the quoted original. Sent once; if the outcome is reported unknown, look in your Sent Items first.",
+        description = "Reply to the sender (or `replyTo` when the message shows one) and every recipient of one message in your own mailbox, as you. `comment` (text) goes above the quoted original. Sent once; if the outcome is reported unknown, look in your Sent Items first.",
         annotations(
             title = "Reply all",
             read_only_hint = false,

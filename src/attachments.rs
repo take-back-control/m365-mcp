@@ -890,4 +890,52 @@ mod transport {
             .unwrap_err();
         assert!(refused.contains("has 2 parts"), "{refused}");
     }
+
+    #[tokio::test]
+    async fn as_text_returns_the_text_in_windows() {
+        let long = "word ".repeat(20_000);
+        let mut text = attachment("notes.txt", long.as_bytes());
+        text["contentType"] = json!("text/plain");
+        let mut word = attachment(
+            "offer.docx",
+            &crate::extract::tests::docx_of(&["Total: 4,200 euros"]),
+        );
+        word["contentType"] = json!("application/octet-stream");
+        let picture = attachment("a.png", b"\x89PNG");
+        for (file, window) in [(text, 65_536), (word, 18)] {
+            let stub = graph(vec![(200, file)]).await;
+            let session = session_as(&stub, Some("alice")).await;
+            let mut call = args(None);
+            call["as_text"] = json!(true);
+            let out = session.expect("download_attachment", call.clone()).await;
+            assert_eq!(out["textOffset"], json!(0), "{out}");
+            assert!(out.get("contentBase64").is_none_or(Value::is_null), "{out}");
+            let next = &out["textNextOffset"];
+            if window == 18 {
+                assert!(out["text"].as_str().unwrap().contains("Total: 4,200 euros"));
+                assert!(next.is_null(), "{out}");
+            } else {
+                assert_eq!(next, &json!(window), "{out}");
+                // The rest comes from memory: the stub has one answer only.
+                call["text_offset"] = next.clone();
+                let rest = session.expect("download_attachment", call).await;
+                assert_eq!(rest["textOffset"], json!(window), "{rest}");
+                assert!(rest["textNextOffset"].is_null(), "{rest}");
+            }
+        }
+        let mut picture_file = picture;
+        picture_file["contentType"] = json!("image/png");
+        let stub = graph(vec![(200, picture_file)]).await;
+        let session = session_as(&stub, Some("alice")).await;
+        let mut call = args(None);
+        call["as_text"] = json!(true);
+        let refused = session
+            .call("download_attachment", call.clone())
+            .await
+            .unwrap_err();
+        assert!(refused.contains("without as_text"), "{refused}");
+        call["part"] = json!(1);
+        let refused = session.call("download_attachment", call).await.unwrap_err();
+        assert!(refused.contains("pass one of them"), "{refused}");
+    }
 }
