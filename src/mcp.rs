@@ -25,6 +25,7 @@ use crate::cursor::{Binding, CursorStore, Refusal};
 use crate::drafts;
 use crate::graph::{GraphClient, GraphError};
 use crate::links::message_links;
+use crate::missing::missing_arguments;
 use crate::sharepoint;
 use crate::teams;
 use crate::tool_access::ToolAccess;
@@ -2404,6 +2405,12 @@ impl ServerHandler for M365McpService {
         context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
         refuse_session_less(&context)?;
+        if let Some(answer) = missing_arguments(
+            self.tool_router.get(&request.name),
+            request.arguments.as_ref(),
+        ) {
+            return Ok(answer.into());
+        }
         // A `tenant` naming a guest tenant swaps the token before the tool
         // runs and names the tenant on what comes back; everything else is
         // exactly what `#[tool_handler]` would have generated.

@@ -30,6 +30,7 @@ mod mcp;
 mod meetings;
 mod meetings_more;
 mod meetings_write;
+mod missing;
 mod oauth_metadata;
 mod oauth_proxy;
 mod oauth_redirect;

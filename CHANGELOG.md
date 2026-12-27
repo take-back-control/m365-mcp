@@ -14,6 +14,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- A call that lacks arguments is told all of them at once, each with its description, instead of only the first name.
 - The tool list is shorter: schemas no longer repeat names and empty defaults.
 - MCP library rmcp 3.17. A session no longer ends while a request is running, and a malformed request is answered with 400.
 - Sessions share one tool list instead of each holding a copy.
