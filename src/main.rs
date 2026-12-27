@@ -14,6 +14,7 @@ mod directory;
 mod draft_ledger;
 mod draft_successors;
 mod drafts;
+mod error_page;
 mod extract;
 mod family;
 mod files_lifecycle;
@@ -242,6 +243,7 @@ fn build_app(cfg: Config) -> Result<Router> {
             oauth_rate_limit,
         ))
         .route("/oauth/callback", get(oauth_proxy::callback))
+        .layer(middleware::from_fn(error_page::readable))
         .with_state(oauth_proxy::OAuthProxyState::new(cfg.clone()).with_guests(guests.clone()));
 
     // `/oauth/guest` starts a guest-tenant sign-in from a one-time link a tool
@@ -253,6 +255,7 @@ fn build_app(cfg: Config) -> Result<Router> {
                 limiter.clone(),
                 oauth_rate_limit,
             ))
+            .layer(middleware::from_fn(error_page::readable))
             .with_state(guests)
     });
 

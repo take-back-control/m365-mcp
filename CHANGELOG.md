@@ -10,6 +10,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 - `M365_MCP_READ_ONLY`, `M365_MCP_TOOLS` and `M365_MCP_DISABLED_TOOLS` choose which tools the server offers.
 - `--check-config` checks the settings and prints which tools are on, without starting the server.
 - The server's address shows a page with instructions for connecting when opened in a browser.
+- A sign-in error shows a readable page in a browser. Apps get the same answer as before.
 
 ### Changed
 

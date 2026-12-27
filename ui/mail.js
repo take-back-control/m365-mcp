@@ -3,19 +3,21 @@ const bare = (text) => /^<email:(\w+) trust="external">([\s\S]*)<\/email:\1>$/.e
 const person = (text) => { const m = /^(<email:name trust="external">[\s\S]*<\/email:name>)( <[^<>]*>)?$/.exec(text || ""); return m ? bare(m[1]) + (m[2] || "") : text || ""; };
 const message365 = (m) => ({
   id: m.id, subject: bare(m.subject), from: m.from ? [person(m.from)] : [], to: (m.to || []).map(person), cc: (m.cc || []).map(person),
-  received_at: m.received || m.sent, keywords: [m.isRead !== false && "$seen", m.importance === "high" && "$flagged"].filter(Boolean),
+  received_at: m.received || m.sent, keywords: [m.isRead !== false && "$seen", m.importance === "high" && "$important"].filter(Boolean),
   preview: bare(m.preview), body_text: m.body === undefined ? undefined : bare(m.body), body_truncated: m.bodyTruncated, has_attachment: m.hasAttachments, suspicious: m.suspicious,
 });
 const source = {
   open: (id) => callTool("get_message", { id }).then(message365),
   read: (data) => {
     const list = data.items || data.recent;
-    return list ? { emails: list.map(message365), total: data.unreadInInbox, title: data.recent && "Unread" } : message365(data);
+    return list ? { emails: list.map(message365), total: data.unreadInInbox, has_more: data.complete === false || Boolean(data.note), title: data.recent && "Unread" } : message365(data);
   },
 };
-const state = { list: [], single: false, total: null, open: null, bodies: new Map(), shown: 50 };
-const sender = (list) => { const first = list?.[0] || ""; return /^\s*"?([^"<]+?)"?\s*</.exec(first)?.[1] || first || "Unknown sender"; };
+const state = { args: {}, list: [], single: false, total: null, open: null, bodies: new Map(), shown: 50 };
+const sender = (list) => { const first = list?.[0] || "", at = first.lastIndexOf("<"); return (at > 0 && first.slice(0, at).trim().replace(/^"|"$/g, "").trim()) || first || "Unknown sender"; };
 const has = (mail, word) => (mail.keywords || []).includes(word);
+const outgoing = () => /^(sent ?items|drafts)$/i.test(state.args.folder || "");
+const fresh = (mail) => mail.keywords && !has(mail, "$seen");
 function when(text, long) {
   const date = new Date(text || NaN);
   if (isNaN(date)) return "";
@@ -48,7 +50,9 @@ function message(mail) {
 }
 async function toggle(mail) {
   if (state.open === mail.id) { state.open = null; return draw(mail.id); }
-  state.open = mail.id; draw(mail.id);
+  state.open = mail.id;
+  if (state.bodies.get(mail.id)?.failed) state.bodies.delete(mail.id);
+  draw(mail.id);
   if (mail.body_text === undefined && !state.bodies.has(mail.id)) {
     try { state.bodies.set(mail.id, await source.open(mail.id)); }
     catch (error) { state.bodies.set(mail.id, { failed: error.message || "The message could not be opened." }); }
@@ -58,29 +62,30 @@ async function toggle(mail) {
 function row(mail) {
   const open = state.open === mail.id, full = mail.body_text !== undefined ? mail : state.bodies.get(mail.id), can = mail.body_text !== undefined || host.canCallTools;
   const preview = mail.snippet || mail.preview;
-  return h("article", { class: "m" + (mail.keywords && !has(mail, "$seen") ? " new" : "") },
-    h("button", { disabled: !can, style: can ? null : { cursor: "default" }, "aria-expanded": can ? String(open) : null, "data-key": mail.id, onclick: () => toggle(mail) }, h("span", { class: "dot" }),
-      h("span", { class: "n" }, h("span", { class: "f" }, sender(mail.from) + (has(mail, "$flagged") ? " ★" : "") + (has(mail, "$answered") ? " ↩" : "")), h("span", { class: "s" }, mail.subject || "No subject"), preview && h("span", { class: "p" }, teaser(preview))),
+  return h("article", { class: "m" + (fresh(mail) ? " new" : "") },
+    h("button", { disabled: !can, style: can ? null : { cursor: "default" }, "aria-expanded": can ? String(open) : null, "data-key": mail.id, onclick: () => toggle(mail) }, h("span", { class: "dot" }, fresh(mail) && spoken("Unread")),
+      h("span", { class: "n" }, h("span", { class: "f" }, (outgoing() ? "To " + sender(mail.to) : sender(mail.from)) + (has(mail, "$important") ? " !" : "") + (has(mail, "$flagged") ? " ★" : "") + (has(mail, "$answered") ? " ↩" : "")), mail.suspicious && h("span", {}, h("span", { class: "warn small" }, "Gives orders to AI")), h("span", { class: "s" }, mail.subject || "No subject"), preview && h("span", { class: "p" }, teaser(preview))),
       h("time", {}, when(mail.received_at))),
     open && (full?.failed ? h("p", { class: "note", role: "alert" }, full.failed) : full ? message(full) : h("div", { class: "mail", role: "status", "aria-label": "Loading" }, h("div", { class: "wait" }), h("div", { class: "wait" }))));
 }
 function draw(focus) {
   if (state.single) { const mail = state.list[0]; return show(h("header", { class: "top" }, h("h1", {}, mail.subject || "No subject")), message(mail)); }
   if (!state.list.length) return show(h("p", { class: "note" }, "No messages."));
-  const fresh = state.list.filter((m) => m.keywords && !has(m, "$seen")).length;
-  show(h("header", { class: "top" }, h("div", {}, h("h1", {}, state.title), h("span", { class: "muted" }, [state.total > state.list.length ? `${state.list.length} of ${state.total}` : `${state.list.length} message${state.list.length === 1 ? "" : "s"}`, fresh && `${fresh} unread`].filter(Boolean).join(", ")))),
+  const unread = state.list.filter(fresh).length;
+  show(h("header", { class: "top" }, h("div", {}, h("h1", {}, state.title), h("span", { class: "muted" }, [state.total > state.list.length ? `${state.list.length} of ${state.total}` : `${state.list.length} message${state.list.length === 1 ? "" : "s"}`, state.more && "more exist", unread && `${unread} unread`].filter(Boolean).join(", ")))),
     ...state.list.slice(0, state.shown).map(row),
-    ...(state.list.length > state.shown ? [h("p", { style: { "text-align": "center" } }, h("button", { class: "btn", onclick: () => { state.shown += 50; draw(); } }, "Show more"))] : []));
-  if (focus) app.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+    state.list.length > state.shown ? showMore(() => { state.shown += 50; draw(); }) : "");
+  focusOn(focus);
 }
 start({
   name: "mail",
+  input: (args) => { state.args = args; },
   result: (answer) => {
     const data = source.read(answer);
-    state.list = data.emails || data.results || [data]; state.single = !data.emails && !data.results; state.total = data.total;
-    const thread = state.list.length > 1 && state.list.every((m) => m.body_text !== undefined);
+    state.list = data.emails || data.results || [data]; state.single = !data.emails && !data.results; state.total = data.total; state.more = data.has_more && !(data.total > state.list.length);
+    const thread = state.list.length > 1 && state.list.every((m) => m.body_text !== undefined && m.thread_id === state.list[0].thread_id);
     state.title = data.title ? data.title : data.results ? "Search results" : thread ? state.list[0].subject || "Conversation" : "Messages";
-    if (thread) state.open = state.list[state.list.length - 1].id;
+    if (thread) state.open = state.list[0].id; // newest first
     draw();
   },
   redraw: () => { if (state.title) draw(); },

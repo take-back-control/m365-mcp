@@ -219,7 +219,12 @@ impl M365McpService {
     /// when any family has it, so a family can be switched without touching
     /// these settings.
     pub fn with_tool_access(mut self, access: &ToolAccess) -> anyhow::Result<Self> {
+        // Building every family costs 4 MB that the process keeps.
+        if *access == ToolAccess::default() {
+            return Ok(self);
+        }
         let mut known = Self::routed(true, true, true, Families::EVERY).list_all();
+        known.extend(Self::guest_router().list_all());
         known.extend(self.advertised_tools());
         self.switched_off = Arc::new(access.switched_off(&known)?);
         self.tool_router = self.rerouted();
@@ -228,6 +233,14 @@ impl M365McpService {
             "these settings leave no tool on"
         );
         Ok(self)
+    }
+
+    fn switched_off_sentence(&self) -> &'static str {
+        if self.switched_off.is_empty() {
+            ""
+        } else {
+            " Some tools named here can be switched off; the tool list says which ones there are."
+        }
     }
 
     #[cfg(test)]
@@ -2458,10 +2471,12 @@ impl ServerHandler for M365McpService {
         let info = ServerConfig::new(capabilities);
         let guests = crate::guest::sentence(self.guests.as_ref());
         if let Some(delegate) = &self.delegate {
-            return info.with_instructions(format!(
-                "{}{guests}",
-                crate::delegate::instructions(delegate, self.sharepoint, self.families)
-            ));
+            return info.with_instructions(
+                format!(
+                    "{}{guests}",
+                    crate::delegate::instructions(delegate, self.sharepoint, self.families)
+                ) + self.switched_off_sentence(),
+            );
         }
         info.with_instructions(
             // **What it has, not what it could have.** This said "draft, and
@@ -2479,7 +2494,8 @@ impl ServerHandler for M365McpService {
                 files = files_sentence(self.sharepoint),
                 writes = writes_sentence(self.event_responses, self.families),
                 families = families_sentence(self.families, None),
-            ) + &guests,
+            ) + &guests
+                + self.switched_off_sentence(),
         )
     }
 }

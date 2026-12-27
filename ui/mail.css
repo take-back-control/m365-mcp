@@ -4,6 +4,7 @@
 .m .n{min-width:0}.m .n>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.m .f{color:var(--fg2)}.new .f,.new .s{font-weight:650;color:var(--fg)}
 .m .p{color:var(--fg2);font-size:13px}.m time{color:var(--fg2);font-size:13px;font-variant-numeric:tabular-nums}
 .warn{display:inline-block;margin:0 0 10px;padding:4px 10px;border-radius:6px;background:var(--now);color:var(--on-now);font-size:13px}
+.warn.small{margin:2px 0;padding:0 7px;font-size:12px}
 .mail{padding:10px 6px 16px 24px}.mail .addr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:0 0 14px;font-size:13px}.mail dt{color:var(--fg2)}.mail dd{margin:0;overflow-wrap:anywhere}
 .text{white-space:pre-wrap;overflow-wrap:anywhere;max-width:72ch;line-height:1.55;user-select:text}.quote{color:var(--fg2);border-left:2px solid var(--line);padding-left:12px;margin:6px 0}
 .files{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}.files span{border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:13px;overflow-wrap:anywhere;min-width:0}
