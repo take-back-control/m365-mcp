@@ -106,7 +106,7 @@ const DELTA_LINK_TOOL: &str = "list_message_changes#delta_link";
 
 /// Every field the change list projects, and `flag`, `categories` and the
 /// Focused Inbox classification besides the summary.
-const SELECT_CHANGE: &str = "id,subject,bodyPreview,from,toRecipients,ccRecipients,\
+const SELECT_CHANGE: &str = "id,subject,bodyPreview,from,replyTo,toRecipients,ccRecipients,\
      receivedDateTime,sentDateTime,isRead,isDraft,hasAttachments,importance,conversationId,\
      parentFolderId,webLink,flag,categories,inferenceClassification";
 

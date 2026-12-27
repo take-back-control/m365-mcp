@@ -1279,10 +1279,12 @@ impl M365McpService {
             &params.message_id,
             &params.attachment_id,
         );
-        let as_text = params.as_text.unwrap_or(false);
+        let as_text = params
+            .as_text
+            .unwrap_or_else(|| params.text_offset.is_some());
         if as_text && params.part.is_some() {
             return Err(ErrorData::invalid_params(
-                "as_text returns text and part returns bytes; pass one of them",
+                "as_text and text_offset return text and part returns bytes; pass one of them",
                 None,
             ));
         }
@@ -3388,6 +3390,10 @@ fn fetched_attachment(attachment: &Value) -> Result<Fetched, ErrorData> {
     Ok(file)
 }
 
+const TEXT_EXTENSIONS: &[&str] = &[
+    "txt", "csv", "tsv", "md", "log", "json", "xml", "yaml", "yml", "ini", "ics", "vcf", "eml",
+];
+
 /// One window of an attachment's text, and the text extracted from a document.
 async fn attachment_text(
     file: &Fetched,
@@ -3409,6 +3415,12 @@ async fn attachment_text(
     };
     let mut output = part_metadata(file, None);
     output["size"] = json!(file.bytes.len());
+    // Mail programs send many text files as `application/octet-stream`.
+    let extension = name.rsplit_once('.').map_or("", |(_, extension)| extension);
+    let is_text = TEXT_EXTENSIONS
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(extension));
+    let mime = if is_text { "text/plain" } else { mime };
     sharepoint::add_text(&mut output, mime, &file.bytes, offset, document.as_ref());
     if output["text"].is_null() && document.is_none() {
         return Err(ErrorData::invalid_params(

@@ -1629,6 +1629,7 @@ pub fn add_text(
     summary["textSource"] = Value::Null;
     summary["extractionTruncated"] = Value::Bool(false);
     summary["extractionError"] = Value::Null;
+    let decoded;
     let text: Option<&str> = match document {
         Some((format, Ok(extracted))) => {
             summary["textSource"] = json!(format.as_str());
@@ -1641,10 +1642,17 @@ pub fn add_text(
             summary["extractionError"] = Value::String(reason.wrapped);
             None
         }
-        None => is_text_type(mime)
-            .then(|| std::str::from_utf8(bytes).ok())
-            .flatten()
-            .inspect(|_| summary["textSource"] = json!("file")),
+        None if is_text_type(mime) => {
+            decoded = decode_text(bytes);
+            decoded.as_ref().map(|(text, encoding)| {
+                summary["textSource"] = json!("file");
+                if *encoding != "UTF-8" {
+                    summary["textEncoding"] = json!(encoding);
+                }
+                text.as_ref()
+            })
+        }
+        None => None,
     };
     if let Some(text) = text {
         let total = text.chars().count();
@@ -1675,8 +1683,23 @@ pub fn add_text(
     }
 }
 
+/// The text of a file and the name of its encoding: by its mark, else UTF-8,
+/// else Windows-1252, in which Excel saves a CSV file. `None` for bytes that
+/// are no text.
+fn decode_text(bytes: &[u8]) -> Option<(std::borrow::Cow<'_, str>, &'static str)> {
+    use encoding_rs::{Encoding, UTF_8, WINDOWS_1252};
+    let encoding = match Encoding::for_bom(bytes) {
+        Some((marked, _)) => marked,
+        None if std::str::from_utf8(bytes).is_ok() => UTF_8,
+        None if bytes.contains(&0) => return None,
+        None => WINDOWS_1252,
+    };
+    Some((encoding.decode(bytes).0, encoding.name()))
+}
+
 fn is_text_type(mime: &str) -> bool {
-    let mime = mime.to_ascii_lowercase();
+    let mime = mime.split(';').next().unwrap_or_default();
+    let mime = mime.trim().to_ascii_lowercase();
     mime.starts_with("text/")
         || matches!(
             mime.as_str(),
@@ -1853,6 +1876,25 @@ pub mod tests {
             refused.contains(&(MAX_FILE_BYTES + 1).to_string()),
             "{refused}"
         );
+    }
+
+    #[test]
+    fn text_files_are_decoded_by_their_mark_or_as_windows_1252() {
+        let utf16: Vec<u8> = "\u{feff}Köln"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        for (bytes, expected) in [
+            ("Köln".as_bytes(), Some(("Köln", "UTF-8"))),
+            ("\u{feff}Köln".as_bytes(), Some(("Köln", "UTF-8"))),
+            (&utf16, Some(("Köln", "UTF-16LE"))),
+            (b"K\xf6ln;5\x80", Some(("Köln;5€", "windows-1252"))),
+            (b"\xff\xd8\x00\x01", None),
+        ] {
+            let decoded = decode_text(bytes);
+            assert_eq!(decoded.as_ref().map(|(t, e)| (t.as_ref(), *e)), expected);
+        }
+        assert!(is_text_type("Application/JSON; charset=utf-8"));
     }
 
     #[test]

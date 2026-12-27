@@ -6,7 +6,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
-- `download_attachment` returns the text of a text file or of a Word, Excel, PowerPoint, OpenDocument or PDF file with `as_text`.
+- `download_attachment` returns the text of a text file (UTF-8, UTF-16 or Windows-1252) or of a Word, Excel, PowerPoint, OpenDocument or PDF file with `as_text`.
 - Messages show `replyTo` when it differs from the sender. Outlook sends a reply there, and the reply tools now say so.
 
 ### Changed
@@ -16,7 +16,9 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
-- The text of an HTML message leaves out comments, text for Outlook only and the page title.
+- The text and links of an HTML message leave out comments, text for Outlook only and the page title, and text after odd tags such as `<style-guide>` is no longer lost.
+- `get_page_content` returns the title of a OneNote page as `title`.
+- `sharepoint_read_file` reads text files in UTF-16 and Windows-1252.
 
 ## [0.19.0] - 2026-12-28
 

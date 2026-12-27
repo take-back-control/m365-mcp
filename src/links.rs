@@ -8,7 +8,7 @@
 //! target's host. Both the text and the target were written by whoever sent
 //! the mail, so the caller wraps them as outsider text like the body.
 
-use crate::content_sandbox::{decode_entities, strip_html};
+use crate::content_sandbox::{decode_entities, strip_html, visible_html};
 
 /// The most links one message returns. A newsletter can carry hundreds; the
 /// caller is told when the list was cut.
@@ -44,6 +44,8 @@ pub struct Link {
 /// The `http`/`https` links in `html`, in document order, one per target, at
 /// most [`MAX_LINKS`]; the flag says whether more were found.
 pub fn message_links(html: &str) -> (Vec<Link>, bool) {
+    let html = visible_html(html);
+    let html = html.as_str();
     let lower = html.to_ascii_lowercase();
     let mut links: Vec<Link> = Vec::new();
     let mut truncated = false;

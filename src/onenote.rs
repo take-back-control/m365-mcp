@@ -33,7 +33,7 @@ use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::content_sandbox::{sandbox_named, strip_html};
+use crate::content_sandbox::{html_title, sandbox_named, strip_html};
 use crate::delegate::write_error;
 use crate::family::Family;
 use crate::graph::{RawBody, TextBody};
@@ -370,11 +370,15 @@ impl M365McpService {
                 ));
             }
         };
-        structured(page_window(
-            &page,
-            &strip_html(&html),
-            params.text_offset.unwrap_or(0),
-        ))
+        let mut output = page_window(&page, &strip_html(&html), params.text_offset.unwrap_or(0));
+        if let Some(title) = html_title(&html) {
+            let title = sandbox_named("title", &title);
+            output["title"] = Value::String(title.wrapped);
+            if title.suspicious {
+                output["suspicious"] = Value::Bool(true);
+            }
+        }
+        structured(output)
     }
 
     #[tool(

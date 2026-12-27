@@ -45,7 +45,9 @@ pub fn sandbox(body: &str) -> SandboxedBody {
 /// only ever a literal from this crate; nothing a caller or Graph supplies
 /// reaches it, which is what makes interpolating it into a tag safe.
 pub fn sandbox_named(field: &str, body: &str) -> SandboxedBody {
+    // A phrase can run over the end of a line.
     let lower = body.to_ascii_lowercase();
+    let words = lower.split_whitespace().collect::<Vec<_>>().join(" ");
     let escaped = escape_role_tokens(body);
     // Detection and escaping must agree. They are both ASCII-case-insensitive,
     // and `escaped != body` is the authority for the token half rather than a
@@ -53,7 +55,7 @@ pub fn sandbox_named(field: &str, body: &str) -> SandboxedBody {
     // neutralised then it was present, and there is no way for one half to
     // notice something the other silently passed through.
     let suspicious =
-        escaped != body || OVERRIDE_PHRASES.iter().any(|phrase| lower.contains(phrase));
+        escaped != body || OVERRIDE_PHRASES.iter().any(|phrase| words.contains(phrase));
     SandboxedBody {
         wrapped: format!("<email:{field} trust=\"external\">{escaped}</email:{field}>"),
         suspicious,
@@ -118,62 +120,202 @@ fn escape_matches(input: &str, needle: &str, escape: fn(&str) -> String) -> Stri
     output
 }
 
+/// A piece of HTML, split like a browser does.
+enum Piece<'a> {
+    Text(&'a str),
+    /// What stands between `<` and `>`.
+    Tag(&'a str),
+    /// What a mail program does not show: a comment, which can hold text for
+    /// Outlook only, or a script, style or title.
+    Unseen,
+}
+
+struct Pieces<'a> {
+    html: &'a str,
+    lower: String,
+    at: usize,
+    /// Off after a quote without an end, so that it cannot swallow the rest.
+    quotes: bool,
+}
+
+fn pieces(html: &str) -> Pieces<'_> {
+    Pieces {
+        html,
+        lower: html.to_ascii_lowercase(),
+        at: 0,
+        quotes: true,
+    }
+}
+
+impl<'a> Iterator for Pieces<'a> {
+    type Item = Piece<'a>;
+
+    fn next(&mut self) -> Option<Piece<'a>> {
+        let html = self.html;
+        let rest = html.get(self.at..).filter(|rest| !rest.is_empty())?;
+        if !rest.starts_with('<') {
+            let len = rest.find('<').unwrap_or(rest.len());
+            self.at += len;
+            return Some(Piece::Text(&rest[..len]));
+        }
+        let lower = &self.lower[self.at..];
+        if lower.starts_with("<!--") {
+            self.at += comment_len(lower).unwrap_or(lower.len());
+            return Some(Piece::Unseen);
+        }
+        let second = lower.as_bytes().get(1).copied();
+        let letter = lower[1..].trim_start_matches('/').as_bytes().first();
+        let named = letter.is_some_and(u8::is_ascii_lowercase);
+        if !named && !matches!(second, Some(b'/' | b'!' | b'?')) {
+            self.at += 1;
+            return Some(Piece::Text("<"));
+        }
+        let quoted = (named && self.quotes).then(|| tag_end(lower));
+        if quoted == Some(None) {
+            self.quotes = false;
+        }
+        let Some(end) = quoted.flatten().or_else(|| lower.find('>')) else {
+            self.at = html.len();
+            return Some(Piece::Text(rest));
+        };
+        self.at += end + 1;
+        let tag = &lower[1..end];
+        // `<title/>` is empty in an SVG.
+        let name = tag
+            .split(|c: char| c == '/' || c.is_ascii_whitespace())
+            .next();
+        if let Some(name @ ("script" | "style" | "title")) = name
+            && !tag.ends_with('/')
+        {
+            self.at = closing_tag_end(&self.lower, self.at, name).unwrap_or(html.len());
+            return Some(Piece::Unseen);
+        }
+        Some(Piece::Tag(&rest[1..end]))
+    }
+}
+
+/// The length of the comment that `html` starts with. `<!-->` is a whole one.
+fn comment_len(html: &str) -> Option<usize> {
+    let mut at = 2;
+    loop {
+        at += html[at..].find("--")?;
+        let after = &html[at + 2..];
+        if after.starts_with('>') {
+            return Some(at + 3);
+        }
+        if at >= 4 && after.starts_with("!>") {
+            return Some(at + 4);
+        }
+        at += 1;
+    }
+}
+
+/// Where the `>` of the tag is that `html` starts with, outside its quotes.
+fn tag_end(html: &str) -> Option<usize> {
+    let bytes = html.as_bytes();
+    let mut at = 1;
+    let mut value = false;
+    while let Some(&byte) = bytes.get(at) {
+        match byte {
+            b'>' => return Some(at),
+            b'"' | b'\'' if value => {
+                at += 1 + html[at + 1..].find(char::from(byte))?;
+                value = false;
+            }
+            b'=' => value = true,
+            _ if byte.is_ascii_whitespace() => {}
+            _ => value = false,
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Where the text after the closing tag of `name` starts, from `at` on.
+fn closing_tag_end(lower: &str, mut at: usize, name: &str) -> Option<usize> {
+    loop {
+        at += lower[at..].find("</")? + 2;
+        let Some(after) = lower[at..].strip_prefix(name) else {
+            continue;
+        };
+        if after.starts_with(|c: char| c == '>' || c == '/' || c.is_ascii_whitespace()) {
+            return Some(at + name.len() + after.find('>')? + 1);
+        }
+    }
+}
+
+/// The HTML without what a mail program does not show.
+pub fn visible_html(html: &str) -> String {
+    pieces(html).fold(String::with_capacity(html.len()), |mut out, piece| {
+        match piece {
+            Piece::Text(text) => out.push_str(text),
+            Piece::Tag(tag) => {
+                out.push('<');
+                out.push_str(tag);
+                out.push('>');
+            }
+            Piece::Unseen => {}
+        }
+        out
+    })
+}
+
+/// The text of the `<title>` of an HTML page.
+pub fn html_title(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let start = lower.find("<title")?;
+    let start = start + lower[start..].find('>')? + 1;
+    let end = start + lower[start..].find("</title")?;
+    let title = normalize_whitespace(&decode_entities(&html[start..end]));
+    (!title.is_empty()).then_some(title)
+}
+
 /// Small dependency-free HTML-to-text pass for Graph message bodies.
 pub fn strip_html(html: &str) -> String {
-    let without_blocks = strip_unseen(html);
-    let mut text = String::with_capacity(without_blocks.len());
-    let bytes = without_blocks.as_bytes();
-    let mut index = 0;
+    let mut text = String::with_capacity(html.len());
     // Where the current table cell starts in `text`.
     let mut cell = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'<' {
-            let Some(end_offset) = without_blocks[index..].find('>') else {
-                text.push_str(&without_blocks[index..]);
-                break;
-            };
-            let end = index + end_offset;
-            let raw = &without_blocks[index + 1..end];
-            let tag = raw.trim().to_ascii_lowercase();
-            let name = tag.split_whitespace().next().unwrap_or_default();
-            match name.trim_end_matches('/') {
-                "br" | "/p" | "/pre" | "/div" | "/li" | "/blockquote" | "/h1" | "/h2" | "/h3"
-                | "/h4" | "/h5" | "/h6" => text.push('\n'),
-                "td" | "th" => {
-                    // Line breaks in the source between two cells.
-                    if text[..cell].ends_with("| ") && text[cell..].trim().is_empty() {
-                        text.truncate(cell);
-                    }
-                    cell = text.len();
-                }
-                "/td" | "/th" => {
-                    let content = text.split_off(cell);
-                    text.push_str(content.trim());
-                    text.push_str(" | ");
-                    cell = text.len();
-                }
-                "/tr" => {
-                    let row = text.trim_end_matches(|c: char| c == '|' || c.is_whitespace());
-                    text.truncate(row.len());
-                    text.push('\n');
-                    cell = text.len();
-                }
-                // Teams puts the character of an emoji in `alt` only.
-                "emoji" => text.push_str(
-                    raw.split_once("alt=\"")
-                        .and_then(|(_, rest)| rest.split_once('"'))
-                        .map_or(" ", |(alt, _)| alt),
-                ),
-                _ => text.push(' '),
+    for piece in pieces(html) {
+        let raw = match piece {
+            Piece::Text(shown) => {
+                text.push_str(shown);
+                continue;
             }
-            index = end + 1;
-            continue;
-        }
-        let Some(character) = without_blocks[index..].chars().next() else {
-            break;
+            Piece::Unseen => continue,
+            Piece::Tag(raw) => raw,
         };
-        text.push(character);
-        index += character.len_utf8();
+        let tag = raw.trim().to_ascii_lowercase();
+        let name = tag.split_whitespace().next().unwrap_or_default();
+        match name.trim_end_matches('/') {
+            "br" | "/p" | "/pre" | "/div" | "/li" | "/blockquote" | "/h1" | "/h2" | "/h3"
+            | "/h4" | "/h5" | "/h6" => text.push('\n'),
+            "td" | "th" => {
+                // Line breaks in the source between two cells.
+                if text[..cell].ends_with("| ") && text[cell..].trim().is_empty() {
+                    text.truncate(cell);
+                }
+                cell = text.len();
+            }
+            "/td" | "/th" => {
+                let content = text.split_off(cell);
+                text.push_str(content.trim());
+                text.push_str(" | ");
+                cell = text.len();
+            }
+            "/tr" => {
+                let row = text.trim_end_matches(|c: char| c == '|' || c.is_whitespace());
+                text.truncate(row.len());
+                text.push('\n');
+                cell = text.len();
+            }
+            // Teams puts the character of an emoji in `alt` only.
+            "emoji" => text.push_str(
+                raw.split_once("alt=\"")
+                    .and_then(|(_, rest)| rest.split_once('"'))
+                    .map_or(" ", |(alt, _)| alt),
+            ),
+            _ => text.push(' '),
+        }
     }
     normalize_whitespace(&decode_entities(&text))
 }
@@ -197,43 +339,6 @@ pub fn decode_entities(text: &str) -> String {
         }
         output.push_str(decoded.unwrap_or(part));
     }
-    output
-}
-
-/// Leaves out what a mail program does not show: comments, which also hold
-/// text for Outlook only, and scripts, styles and titles. One without an end
-/// runs to the end, as in a browser.
-fn strip_unseen(input: &str) -> String {
-    let lower = input.to_ascii_lowercase();
-    let mut output = String::with_capacity(input.len());
-    let mut cursor = 0;
-    while let Some(offset) = lower[cursor..].find('<') {
-        let start = cursor + offset;
-        output.push_str(&input[cursor..start]);
-        let tag = &lower[start..];
-        let end = if tag.starts_with("<!--") {
-            // `<!-->` is a whole comment.
-            tag[2..].find("-->").map(|at| at + 5)
-        } else if let Some(close) = [
-            ("<script", "</script>"),
-            ("<style", "</style>"),
-            ("<title", "</title>"),
-        ]
-        .iter()
-        .find_map(|(open, close)| tag.starts_with(open).then_some(close))
-        {
-            output.push(' ');
-            tag.find(close).map(|at| at + close.len())
-        } else {
-            output.push('<');
-            Some(1)
-        };
-        let Some(end) = end else {
-            return output;
-        };
-        cursor = start + end;
-    }
-    output.push_str(&input[cursor..]);
     output
 }
 
@@ -360,9 +465,33 @@ mod tests {
             ),
             "ab c de"
         );
+        // Text that a browser shows is never lost.
+        for (html, text) in [
+            ("a<!-- x --!>b", "ab"),
+            ("a<!--> b", "a b"),
+            ("a<!--!>b-->c", "ac"),
+            ("a<title-block>b</title-block><styles>c", "a b  c"),
+            ("<title>T</title\n>a<style>x</style >b", "ab"),
+            ("<svg><title/></svg>a", "a"),
+            ("a<img alt=\"<!-- x > y\" src='<title>'>b", "a b"),
+            ("a<p title=it's>b</p>", "a b"),
+            ("a<p title=\"x>b", "a b"),
+            ("1 < 2 <3 > 0", "1 < 2 <3 > 0"),
+        ] {
+            assert_eq!(strip_html(html), normalize_whitespace(text), "{html}");
+        }
+        assert_eq!(
+            html_title("<Title >A &amp; B</title>").as_deref(),
+            Some("A & B")
+        );
+        for piece in ["<!--", "<!-- -", "<a b=\"", "<title></", "</title", "<"] {
+            let started = std::time::Instant::now();
+            strip_html(&piece.repeat(1_000_000));
+            assert!(started.elapsed().as_secs() < 20, "{piece}");
+        }
         assert_eq!(
             strip_html("a<STYLE>x</Style>b<style>y</style>c<script>cut"),
-            "a b c"
+            "abc"
         );
     }
 
