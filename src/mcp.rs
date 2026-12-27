@@ -2791,14 +2791,9 @@ pub fn map_graph_error(error: &GraphError) -> ErrorData {
     ErrorData::internal_error(error.to_string(), None)
 }
 
-/// Drops `$schema` and the Rust struct name from every input schema: together
-/// about 24 KB of the full tool list, and no use to a model. Names the view of
-/// each tool that has one.
+/// Shortens every input schema and names the view of each tool that has one.
 fn prepared(mut router: ToolRouter<M365McpService>) -> ToolRouter<M365McpService> {
     for route in router.map.values_mut() {
-        let schema = std::sync::Arc::make_mut(&mut route.attr.input_schema);
-        schema.remove("$schema");
-        schema.remove("title");
         views::attach(&mut route.attr);
     }
     router
