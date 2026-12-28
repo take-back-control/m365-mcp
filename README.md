@@ -330,11 +330,11 @@ the same result as text.
 ## Quick start
 
 ```sh
-docker run --rm -p 3000:3000 --env-file .env ghcr.io/take-back-control/m365-mcp:latest
+docker run --rm --platform linux/amd64 -p 3000:3000 --env-file .env ghcr.io/take-back-control/m365-mcp:latest
 ```
 
 The image is built for `linux/amd64`. On an ARM machine (Apple Silicon,
-Raspberry Pi) add `--platform linux/amd64` where emulation is available, or
+Raspberry Pi) this needs a Docker that can emulate it, or
 build your own with `docker build -t m365-mcp .`.
 
 Then add `https://<your-host>/mcp` as a remote MCP server in your client.
@@ -430,7 +430,7 @@ A tool that is switched off is missing from the list and refused when called.
 To check your settings without starting the server:
 
 ```sh
-docker run --rm --env-file .env ghcr.io/take-back-control/m365-mcp:latest --check-config
+docker run --rm --platform linux/amd64 --env-file .env ghcr.io/take-back-control/m365-mcp:latest --check-config
 ```
 
 ## Security
@@ -463,7 +463,7 @@ the live smoke test: [`docs/deployment.md`](docs/deployment.md).
 | | |
 |---|---|
 | MCP protocol | 2024-11-05 to 2025-11-25, negotiated via `initialize`; no 2026-07-28 or `server/discover` |
-| SDK | rmcp 3.9.0 |
+| SDK | rmcp 3 |
 | Rust | 1.93 |
 
 ## Development
