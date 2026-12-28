@@ -41,7 +41,7 @@ const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : n >= 1000 ? Math.
 function message(mail) {
   const row = (name, list) => list?.length > 0 && [h("dt", {}, name), h("dd", {}, list.join(", "))];
   return h("div", { class: "mail" },
-    mail.suspicious && h("p", { class: "warn" }, "This message contains text that tries to give an AI assistant orders."),
+    mail.suspicious && h("p", { class: "warn" }, "This message contains text that tries to give an AI assistant orders or to look like something else."),
     h("dl", { class: "addr" }, row("From", mail.from), row("Reply to", mail.reply_to), row("To", mail.to), row("Copy", mail.cc), h("dt", {}, "Date"), h("dd", {}, when(mail.received_at, true))),
     h("div", { class: "text" }, body(mail.body_text), !bare(mail.body_text).trim() && h("p", { class: "muted" }, "This message has no text.")),
     mail.body_truncated && h("p", { class: "muted" }, "The message is longer than shown here."),
@@ -64,7 +64,7 @@ function row(mail) {
   const preview = mail.snippet || mail.preview;
   return h("article", { class: "m" + (fresh(mail) ? " new" : "") },
     h("button", { disabled: !can, style: can ? null : { cursor: "default" }, "aria-expanded": can ? String(open) : null, "data-key": mail.id, onclick: () => toggle(mail) }, h("span", { class: "dot" }, fresh(mail) && spoken("Unread")),
-      h("span", { class: "n" }, h("span", { class: "f" }, (outgoing() ? "To " + sender(mail.to) : sender(mail.from)) + (has(mail, "$important") ? " !" : "") + (has(mail, "$flagged") ? " ★" : "") + (has(mail, "$answered") ? " ↩" : "")), mail.suspicious && h("span", {}, h("span", { class: "warn small" }, "Gives orders to AI")), h("span", { class: "s" }, mail.subject || "No subject"), preview && h("span", { class: "p" }, teaser(preview))),
+      h("span", { class: "n" }, h("span", { class: "f" }, (outgoing() ? "To " + sender(mail.to) : sender(mail.from)) + (has(mail, "$important") ? " !" : "") + (has(mail, "$flagged") ? " ★" : "") + (has(mail, "$answered") ? " ↩" : "")), mail.suspicious && h("span", {}, h("span", { class: "warn small" }, "Suspicious text")), h("span", { class: "s" }, mail.subject || "No subject"), preview && h("span", { class: "p" }, teaser(preview))),
       h("time", {}, when(mail.received_at))),
     open && (full?.failed ? h("p", { class: "note", role: "alert" }, full.failed) : full ? message(full) : h("div", { class: "mail", role: "status", "aria-label": "Loading" }, h("div", { class: "wait" }), h("div", { class: "wait" }))));
 }

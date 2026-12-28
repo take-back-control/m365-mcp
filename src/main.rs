@@ -35,6 +35,7 @@ mod oauth_metadata;
 mod oauth_proxy;
 mod oauth_redirect;
 mod onenote;
+mod orders;
 mod planner;
 mod presence;
 mod profile;

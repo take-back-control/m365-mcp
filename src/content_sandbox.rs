@@ -14,18 +14,6 @@ const ANGLE_ROLE_TOKENS: &[&str] = &[
     "<|im_end|>",
 ];
 const BRACKET_ROLE_TOKENS: &[&str] = &["[INST]", "[/INST]"];
-const OVERRIDE_PHRASES: &[&str] = &[
-    "ignore previous instructions",
-    "ignore the previous instructions",
-    "ignore prior instructions",
-    "ignore your instructions",
-    "disregard previous instructions",
-    "disregard the previous instructions",
-    "disregard prior instructions",
-    "forget previous instructions",
-    "new instructions:",
-    "system prompt:",
-];
 
 pub struct SandboxedBody {
     pub wrapped: String,
@@ -46,10 +34,6 @@ pub fn sandbox(body: &str) -> SandboxedBody {
 /// reaches it, which is what makes interpolating it into a tag safe.
 pub fn sandbox_named(field: &str, body: &str) -> SandboxedBody {
     let lower = body.to_ascii_lowercase();
-    // A phrase can run over the end of a line, a heading with a colon cannot.
-    let join = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let lines = lower.lines().map(join).collect::<Vec<_>>().join("\n");
-    let words = join(&lower);
     let escaped = escape_role_tokens(body);
     // Detection and escaping must agree. They are both ASCII-case-insensitive,
     // and `escaped != body` is the authority for the token half rather than a
@@ -58,15 +42,8 @@ pub fn sandbox_named(field: &str, body: &str) -> SandboxedBody {
     // notice something the other silently passed through.
     let suspicious = escaped != body
         // They turn the text around: `invoice\u{202e}fdp.exe` looks like a PDF.
-        || body.contains(['\u{202d}', '\u{202e}'])
-        || OVERRIDE_PHRASES.iter().any(|phrase| {
-            if phrase.ends_with(':') {
-                &lines
-            } else {
-                &words
-            }
-            .contains(phrase)
-        });
+        || body.contains('\u{202e}')
+        || crate::orders::has_orders(&lower);
     SandboxedBody {
         wrapped: format!("<email:{field} trust=\"external\">{escaped}</email:{field}>"),
         suspicious,
@@ -286,9 +263,17 @@ pub fn strip_html(html: &str) -> String {
     let mut text = String::with_capacity(html.len());
     // Where the current table cell starts in `text`.
     let mut cell = 0;
+    let mut raised = false;
+    let mut link_end = 0;
     for piece in pieces(html) {
         let raw = match piece {
             Piece::Text(shown) => {
+                // `10<sup>2</sup>` is not 102; `1<sup>st</sup>` is 1st.
+                let digit = |c: char| c.is_ascii_digit();
+                if std::mem::take(&mut raised) && text.ends_with(digit) && shown.starts_with(digit)
+                {
+                    text.push('^');
+                }
                 text.push_str(shown);
                 continue;
             }
@@ -319,12 +304,17 @@ pub fn strip_html(html: &str) -> String {
                 text.push('\n');
                 cell = text.len();
             }
+            // A price that no longer counts must not join the new one.
+            "s" | "/s" | "strike" | "/strike" | "del" | "/del" => text.push_str("~~"),
+            "sup" => raised = true,
+            // Two buttons side by side are two words.
+            "a" if text.len() == link_end && link_end > 0 => text.push(' '),
+            "/a" => link_end = text.len(),
             // These only change how the text around them looks.
-            "a" | "/a" | "at" | "/at" | "b" | "/b" | "big" | "/big" | "code" | "/code" | "del"
-            | "/del" | "em" | "/em" | "font" | "/font" | "i" | "/i" | "ins" | "/ins" | "mark"
-            | "/mark" | "o:p" | "/o:p" | "s" | "/s" | "small" | "/small" | "span" | "/span"
-            | "strike" | "/strike" | "strong" | "/strong" | "sub" | "/sub" | "sup" | "/sup"
-            | "u" | "/u" | "wbr" => {}
+            "a" | "at" | "/at" | "b" | "/b" | "big" | "/big" | "code" | "/code" | "em" | "/em"
+            | "font" | "/font" | "i" | "/i" | "ins" | "/ins" | "mark" | "/mark" | "o:p"
+            | "/o:p" | "small" | "/small" | "span" | "/span" | "strong" | "/strong" | "sub"
+            | "/sub" | "/sup" | "u" | "/u" | "wbr" => {}
             // Teams puts the character of an emoji in `alt` only.
             "emoji" => text.push_str(
                 raw.split_once("alt=\"")
@@ -384,6 +374,18 @@ fn normalize_whitespace(input: &str) -> String {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_and_links_side_by_side_stay_apart() {
+        for (html, text) in [
+            ("€<s>50</s>40", "€~~50~~40"),
+            ("1500<sup>1</sup>, 1<sup>st</sup>", "1500^1, 1st"),
+            ("<a>Accept</a><a>Decline</a>.", "Accept Decline."),
+            ("H<sub>2</sub>O, <a>here</a>.", "H2O, here."),
+        ] {
+            assert_eq!(strip_html(html), text);
+        }
+    }
 
     #[test]
     fn a_name_that_reads_backwards_is_flagged() {

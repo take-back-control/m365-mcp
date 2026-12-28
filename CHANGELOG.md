@@ -6,6 +6,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
+- The week in the calendar view shows the mark for suspicious events.
 - The calendar view marks events that are `suspicious`, as the mail view does.
 - `download_attachment` returns the text of a text file (UTF-8, UTF-16 or Windows-1252) or of a Word, Excel, PowerPoint, OpenDocument or PDF file with `as_text`.
 - `list_messages` takes a `conversation_id` and lists that conversation, your own answers included.
@@ -14,6 +15,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- `suspicious` finds more ways of giving the assistant orders, such as "ignore all of the above instructions", also with HTML tags in between.
 - When Microsoft 365 hangs, a call gives up after 30 seconds. Before, reading tried three times and took 90, longer than most apps wait.
 - An error about a field inside an argument reads "The tool did not run: …" and names each valid field once.
 - In the list of messages, subjects and previews use the full width; on phones less is cut off.
@@ -31,6 +33,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
+- When HTML becomes text, crossed-out words are written as `~~50~~`, `10<sup>2</sup>` as `10^2`, and two links side by side stay apart.
 - Bold text, links and other formatting in emails and chats no longer put spaces into words or before a full stop.
 - A text or file name with hidden characters that make `invoice…fdp.exe` look like a PDF is flagged as `suspicious`.
 - **Security:** reading a document is limited to 208 MiB of memory, or 416 MiB for files over 1 MiB, which are read one at a time. Before, a file of a few kilobytes could use up the memory of the server and end every session.
