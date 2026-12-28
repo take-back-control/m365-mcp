@@ -605,8 +605,11 @@ impl M365McpService {
             .get(&url)
             .send()
             .await
-            .map_err(|error| no_upload_answer(&error, "Nothing was changed; ask again"))?;
+            .map_err(|error| no_upload_answer(unreached(&error), ASK_AGAIN))?;
         let status = response.status();
+        if status.is_server_error() {
+            return Err(no_upload_answer("reports an error of its own", ASK_AGAIN));
+        }
         let text = response.text().await.unwrap_or_default();
         if !status.is_success() {
             return Err(chunk_error(status.as_u16(), &text));
@@ -640,14 +643,18 @@ impl M365McpService {
         Parameters(params): Parameters<SessionParams>,
     ) -> Result<CallToolResult, ErrorData> {
         let (_, url) = self.upload_session(&ctx, &params.session)?;
-        let response = UPLOADS.delete(&url).send().await.map_err(|error| {
-            no_upload_answer(
-                &error,
-                "The upload may or may not be cancelled; cancel it again. An unfinished \
-                     upload makes no file and expires on its own",
-            )
-        })?;
+        let response = UPLOADS
+            .delete(&url)
+            .send()
+            .await
+            .map_err(|error| no_upload_answer(unreached(&error), CANCEL_AGAIN))?;
         let status = response.status();
+        if status.is_server_error() {
+            return Err(no_upload_answer(
+                "reports an error of its own",
+                CANCEL_AGAIN,
+            ));
+        }
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
             return Err(chunk_error(status.as_u16(), &text));
@@ -831,12 +838,19 @@ pub fn chunk_answer(status: u16, answer: &Value, sent_to: u64, size: u64) -> Val
     })
 }
 
-fn no_upload_answer(error: &reqwest::Error, advice: &str) -> ErrorData {
-    let why = if error.is_timeout() {
+const ASK_AGAIN: &str = "Nothing was changed; ask again";
+const CANCEL_AGAIN: &str = "The upload may or may not be cancelled; cancel it again. An \
+                            unfinished upload makes no file and expires on its own";
+
+fn unreached(error: &reqwest::Error) -> &'static str {
+    if error.is_timeout() {
         "did not answer in time"
     } else {
         "could not be reached"
-    };
+    }
+}
+
+fn no_upload_answer(why: &str, advice: &str) -> ErrorData {
     ErrorData::internal_error(
         format!("The SharePoint upload address {why}. {advice}"),
         None,
