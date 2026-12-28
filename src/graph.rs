@@ -38,6 +38,10 @@ const MAX_RETRY_DELAY: Duration = Duration::from_secs(8);
 /// and attributes no figure to the upstream.
 const RETRY_BUDGET: Duration = Duration::from_secs(8);
 
+/// An answer over [`MAX_JSON_BYTES`].
+pub const TOO_LARGE: &str = "the answer is larger than 16 MB and was not read; ask for less at \
+                             once, or open the item in Microsoft 365";
+
 #[derive(Debug)]
 pub struct GraphError {
     pub status: Option<StatusCode>,
@@ -441,11 +445,7 @@ impl GraphClient {
             Body::Oversize { .. } => {
                 return Err(GraphError {
                     status: None,
-                    message: format!(
-                        "the answer is larger than {} MB and was not read; ask for less at once, \
-                         or open the item in Microsoft 365",
-                        MAX_JSON_BYTES / 1024 / 1024
-                    ),
+                    message: TOO_LARGE.to_owned(),
                     retry_after_secs: None,
                 });
             }
@@ -835,22 +835,24 @@ async fn read_capped(mut response: reqwest::Response, ceiling: u64) -> Result<Bo
             slot = None;
             response.chunk().await
         };
-        let Some(chunk) = chunk.map_err(|error| GraphError {
+        let chunk = chunk.map_err(|error| GraphError {
             status: None,
             message: no_answer(&error),
             retry_after_secs: None,
-        })?
-        else {
-            break;
-        };
-        let received = u64::try_from(bytes.len() + chunk.len()).unwrap_or(u64::MAX);
+        })?;
+        let length = bytes.len() + chunk.as_ref().map_or(0, axum::body::Bytes::len);
+        let received = u64::try_from(length).unwrap_or(u64::MAX);
         if received > ceiling {
             return Ok(Body::Oversize { bytes: received });
         }
-        if slot.is_none() && bytes.len() + chunk.len() > LARGE_ANSWER_BYTES {
+        // Also at the end: the answer is read as JSON under the slot.
+        if slot.is_none() && length > LARGE_ANSWER_BYTES {
             // Fails only once the semaphore is closed, which nobody does.
             slot = LARGE_ANSWER.acquire().await.ok();
         }
+        let Some(chunk) = chunk else {
+            break;
+        };
         bytes.extend_from_slice(&chunk);
     }
     Ok(Body::Whole {

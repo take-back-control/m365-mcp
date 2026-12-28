@@ -65,7 +65,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::cursor::Binding;
-use crate::graph::{GraphClient, safe_graph_message};
+use crate::graph::{GraphClient, TOO_LARGE, safe_graph_message};
 use crate::mcp::{
     M365McpService, caller_subject, map_graph_error, query, structured, token_from_ctx,
 };
@@ -289,11 +289,29 @@ pub async fn batch_get(
     let mut slept = Duration::ZERO;
     for round in 0..=MAX_THROTTLE_ROUNDS {
         let mut throttled: Vec<((String, String), Sub)> = Vec::new();
-        for (chunk, body) in pending.chunks(BATCH_LIMIT).zip(batch_bodies(&pending)) {
-            let answer = graph
-                .post_for_read(token, "/$batch", body)
-                .await
-                .map_err(|error| map_graph_error(&error))?;
+        let mut chunks: Vec<_> = pending.chunks(BATCH_LIMIT).rev().collect();
+        while let Some(chunk) = chunks.pop() {
+            let body = batch_bodies(chunk).remove(0);
+            let answer = match graph.post_for_read(token, "/$batch", body).await {
+                Ok(answer) => answer,
+                // Too much at once: ask for each half, down to one request.
+                Err(error) if error.message == TOO_LARGE => {
+                    if let [(key, _)] = chunk {
+                        let failed = Sub::Failed {
+                            status: 0,
+                            message: error.message,
+                            retry_after_secs: None,
+                        };
+                        results.insert(key.clone(), failed);
+                    } else {
+                        let (first, second) = chunk.split_at(chunk.len() / 2);
+                        chunks.push(second);
+                        chunks.push(first);
+                    }
+                    continue;
+                }
+                Err(error) => return Err(map_graph_error(&error)),
+            };
             let responses = answer
                 .get("responses")
                 .and_then(Value::as_array)

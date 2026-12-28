@@ -433,6 +433,44 @@ async fn twenty_five_active_chats_go_in_two_batches_of_twenty_and_five() {
     );
 }
 
+/// Three chats, one of them so large that no batch with it can be read: the
+/// others still come back, and the large one is named as failed.
+#[tokio::test]
+async fn a_batch_that_is_too_large_is_asked_for_in_halves() {
+    let stub = stub(Arc::new(|seen: &Seen| {
+        if seen.target.starts_with("/v1.0/me/chats?") {
+            let chats = [chat(CHAT_A, -5), chat(CHAT_B, -6), chat(CHAT_C, -7)];
+            return (200, json!({"value": chats}));
+        }
+        if seen.target == "/v1.0/$batch" {
+            return (
+                200,
+                batch_answer(seen, |url| {
+                    let id = chat_of(url);
+                    let text = if id == CHAT_B {
+                        "x".repeat(17 * 1024 * 1024)
+                    } else {
+                        "hi".to_owned()
+                    };
+                    let messages = [message(&format!("m-{id}"), -30, -30, &text)];
+                    (200, json!({"value": messages}), json!({}))
+                }),
+            );
+        }
+        (404, json!({}))
+    }))
+    .await;
+    let session = home_session(&stub).await;
+    let out = session
+        .expect(
+            "teams_digest",
+            json!({"since": since_hours(2), "include_channels": false}),
+        )
+        .await;
+    assert_eq!(out["returnedMessages"], 2, "{out}");
+    assert!(out.to_string().contains("larger than 16 MB"), "{out}");
+}
+
 #[tokio::test]
 async fn a_throttled_sub_request_is_sent_again_after_the_delay_graph_named() {
     let posts = Arc::new(AtomicUsize::new(0));
