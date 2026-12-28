@@ -57,6 +57,8 @@ pub fn sandbox_named(field: &str, body: &str) -> SandboxedBody {
     // neutralised then it was present, and there is no way for one half to
     // notice something the other silently passed through.
     let suspicious = escaped != body
+        // They turn the text around: `invoice\u{202e}fdp.exe` looks like a PDF.
+        || body.contains(['\u{202d}', '\u{202e}'])
         || OVERRIDE_PHRASES.iter().any(|phrase| {
             if phrase.ends_with(':') {
                 &lines
@@ -376,6 +378,13 @@ fn normalize_whitespace(input: &str) -> String {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_that_reads_backwards_is_flagged() {
+        assert!(sandbox("invoice\u{202e}fdp.exe").suspicious);
+        // Marks that names in Arabic or Hebrew need.
+        assert!(!sandbox("\u{2067}חשבונית\u{2069} \u{200f}2027.pdf").suspicious);
+    }
 
     #[test]
     fn wraps_external_content_and_escapes_role_tokens() {
