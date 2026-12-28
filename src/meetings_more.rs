@@ -427,10 +427,7 @@ fn walk_window(
     let parse = |raw: &str, name: &str| {
         chrono::DateTime::parse_from_rfc3339(raw)
             .map(|at| at.with_timezone(&chrono::Utc))
-            .or_else(|_| {
-                chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%.f")
-                    .map(|at| at.and_utc())
-            })
+            .or_else(|_| crate::scheduling::offsetless(raw).map(|at| at.and_utc()))
             .map_err(|_| {
                 ErrorData::invalid_params(
                     format!("{name} must be an ISO-8601 datetime, with an offset or in UTC"),

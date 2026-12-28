@@ -639,15 +639,18 @@ fn local_window(start: &str, end: &str, zone: &str) -> Result<(Value, Value), Er
     ))
 }
 
+/// A date and time without an offset; the seconds may be missing.
+pub fn offsetless(raw: &str) -> chrono::ParseResult<chrono::NaiveDateTime> {
+    chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%.f")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M"))
+}
+
 /// One bound of a UTC window: RFC 3339 with an offset, a local time with
 /// none, read as UTC, or a day alone, which is its first moment.
 pub fn utc_bound(raw: &str, name: &str) -> Result<chrono::DateTime<chrono::Utc>, ErrorData> {
     chrono::DateTime::parse_from_rfc3339(raw.trim())
         .map(|at| at.with_timezone(&chrono::Utc))
-        .or_else(|_| {
-            chrono::NaiveDateTime::parse_from_str(raw.trim(), "%Y-%m-%dT%H:%M:%S%.f")
-                .map(|at| at.and_utc())
-        })
+        .or_else(|_| offsetless(raw.trim()).map(|at| at.and_utc()))
         .or_else(|_| {
             raw.trim()
                 .parse::<chrono::NaiveDate>()

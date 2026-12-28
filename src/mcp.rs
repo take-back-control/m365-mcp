@@ -3490,10 +3490,7 @@ fn a_week_after(start: &str) -> String {
 fn calendar_bound(raw: &str, name: &str) -> Result<String, ErrorData> {
     let utc = chrono::DateTime::parse_from_rfc3339(raw)
         .map(|at| at.with_timezone(&chrono::Utc))
-        .or_else(|_| {
-            chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%.f")
-                .map(|at| at.and_utc())
-        })
+        .or_else(|_| crate::scheduling::offsetless(raw).map(|at| at.and_utc()))
         .or_else(|_| {
             // A day alone is its first moment.
             raw.parse::<chrono::NaiveDate>()
