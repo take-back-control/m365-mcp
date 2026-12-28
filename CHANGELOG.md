@@ -6,6 +6,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
+- The calendar view marks events that are `suspicious`, as the mail view does.
 - `download_attachment` returns the text of a text file (UTF-8, UTF-16 or Windows-1252) or of a Word, Excel, PowerPoint, OpenDocument or PDF file with `as_text`.
 - `list_messages` takes a `conversation_id` and lists that conversation, your own answers included.
 - The calendar view says which guests accepted, declined or answered with maybe.
