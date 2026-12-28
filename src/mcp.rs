@@ -2813,6 +2813,9 @@ pub fn map_graph_error(error: &GraphError) -> ErrorData {
             None,
         );
     }
+    if error.status.is_none() {
+        return ErrorData::internal_error(error.message.clone(), None);
+    }
     if error.is_transient() {
         // **The delay Graph named reaches the caller.** The client is what
         // retries a throttled call, and a message that says "retry" without
@@ -2821,9 +2824,12 @@ pub fn map_graph_error(error: &GraphError) -> ErrorData {
         return ErrorData::internal_error(
             error.retry_after_secs.map_or_else(
                 || {
-                    "Microsoft Graph is throttled or unavailable; retry without \
-                     re-authenticating"
-                        .to_owned()
+                    let reason = if error.status == Some(reqwest::StatusCode::TOO_MANY_REQUESTS) {
+                        "gets too many requests; try again in a minute"
+                    } else {
+                        "is not available right now; try again in a few minutes"
+                    };
+                    format!("Microsoft Graph {reason}, without re-authenticating")
                 },
                 // **No claim about the budget here.** A delay reaches this
                 // function from two different places: one where it was too long

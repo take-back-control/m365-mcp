@@ -11,12 +11,14 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- Errors say what is wrong with Microsoft 365 and what to do: too many requests, not available, unreachable, no answer in time. Before, most named only the technical cause.
 - The start page and the README name the current menus of Claude and ChatGPT.
 - A call that lacks fields inside an object or a list is told all of them at once.
 - `find_meeting_times` says that only your own working hours count, and `update_event` that `forward_event` adds people.
 
 ### Fixed
 
+- A file over the size limit and a refused address name that reason. Before, the error said that Microsoft Graph was unavailable.
 - The text and links of an HTML message leave out comments, text for Outlook only and the page title, and text after odd tags such as `<style-guide>` is no longer lost.
 - `get_page_content` returns the title of a OneNote page as `title`.
 - `sharepoint_read_file` reads text files in UTF-16 and Windows-1252.

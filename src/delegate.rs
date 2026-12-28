@@ -1390,8 +1390,6 @@ fn event_path(acting: &Acting, id: &str) -> String {
     format!("{}/calendar/events/{}", acting.base, segment(id))
 }
 
-/// A 5xx or no answer at all leaves a write's outcome unknown, and saying
-/// "failed" there invites the retry that sends a second mail.
 /// The version the guard read, as the `If-Match` of the write that follows
 /// it. Outlook's etag is the changeKey in weak form; Graph's own
 /// `@odata.etag` is used when it sent one. Without this, a draft saved
@@ -1429,6 +1427,8 @@ pub fn draft_write_error(tool: &str, error: &GraphError, check: &str) -> ErrorDa
     write_error(error, check)
 }
 
+/// A 5xx or no answer at all leaves a write's outcome unknown, and saying
+/// "failed" there invites the retry that sends a second mail.
 pub fn write_error(error: &GraphError, check: &str) -> ErrorData {
     if error.status.is_none_or(|status| status.is_server_error()) {
         tracing::warn!(error = %error, "graph write outcome unknown");

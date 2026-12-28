@@ -63,11 +63,7 @@ impl std::fmt::Display for GraphError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.status {
             Some(status) => write!(formatter, "Microsoft Graph {status}: {}", self.message),
-            None => write!(
-                formatter,
-                "Microsoft Graph request failed: {}",
-                self.message
-            ),
+            None => formatter.write_str(&self.message),
         }
     }
 }
@@ -124,7 +120,7 @@ impl DownloadStream {
         let piece = tokio::time::timeout(DOWNLOAD_IDLE, self.response.chunk())
             .await
             .map_err(|_| refused("the download stalled".to_owned()))?
-            .map_err(|error| refused(error.without_url().to_string()))?;
+            .map_err(|error| refused(no_answer(&error)))?;
         let Some(piece) = piece else {
             return Ok(false);
         };
@@ -393,7 +389,12 @@ impl GraphClient {
     /// One exchange whose answer is JSON, or nothing.
     async fn json_exchange(&self, token: &str, call: &Exchange<'_>) -> Result<Value, GraphError> {
         let answer = self.exchange(token, call).await?;
-        let Body::Whole { bytes, status, .. } = answer else {
+        let Body::Whole {
+            bytes,
+            status,
+            content_type,
+        } = answer
+        else {
             // Unreachable without a ceiling; said rather than assumed.
             return Err(GraphError {
                 status: None,
@@ -403,6 +404,15 @@ impl GraphClient {
         };
         if bytes.is_empty() {
             return Ok(Value::Null);
+        }
+        if content_type.is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html")) {
+            return Err(GraphError {
+                status: None,
+                message: "Microsoft 365 answered with a web page instead of data; a proxy may be \
+                          in the way, or the service is in maintenance"
+                    .to_owned(),
+                retry_after_secs: None,
+            });
         }
         serde_json::from_slice(&bytes).map_err(|error| GraphError {
             status: Some(status),
@@ -438,7 +448,7 @@ impl GraphClient {
                 Ok(response) => Ok(response),
                 Err(error) => Err(GraphError {
                     status: None,
-                    message: error.to_string(),
+                    message: no_answer(&error),
                     retry_after_secs: None,
                 }),
             };
@@ -570,11 +580,7 @@ impl GraphClient {
         let response = request
             .send()
             .await
-            // **`without_url`, always.** reqwest's `Display` appends the URL,
-            // and this URL carries SharePoint's `tempauth` credential in its
-            // query, so a timeout would otherwise hand the credential to the
-            // caller in the error text.
-            .map_err(|error| refused(error.without_url().to_string()))?;
+            .map_err(|error| refused(no_answer(&error)))?;
         let status = response.status();
         if !status.is_success() {
             // **Not retried here**: a download is one request on a link that
@@ -729,6 +735,24 @@ pub enum TextBody {
 
 /// The body of a successful response, refusing more than `ceiling` bytes on
 /// the declared length before reading and on the bytes actually received.
+/// Why there was no complete answer. **Never the URL**, which reqwest's
+/// `Display` appends: a download link carries SharePoint's `tempauth`
+/// credential in its query, and a Graph path names people.
+fn no_answer(error: &reqwest::Error) -> String {
+    if error.is_connect() {
+        let mut cause = std::error::Error::source(error);
+        while let Some(inner) = cause.and_then(std::error::Error::source) {
+            cause = Some(inner);
+        }
+        let cause = cause.map(|cause| format!(" ({cause})")).unwrap_or_default();
+        format!("Microsoft 365 cannot be reached{cause}; try again in a few minutes")
+    } else if error.is_timeout() {
+        "Microsoft 365 did not answer in time".to_owned()
+    } else {
+        "the connection to Microsoft 365 broke off".to_owned()
+    }
+}
+
 async fn read_capped(mut response: reqwest::Response, ceiling: u64) -> Result<Body, GraphError> {
     let status = response.status();
     let content_type = content_type(&response);
@@ -738,7 +762,7 @@ async fn read_capped(mut response: reqwest::Response, ceiling: u64) -> Result<Bo
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|error| GraphError {
         status: None,
-        message: error.without_url().to_string(),
+        message: no_answer(&error),
         retry_after_secs: None,
     })? {
         let received = u64::try_from(bytes.len() + chunk.len()).unwrap_or(u64::MAX);
@@ -865,6 +889,26 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_missing_answer_names_the_cause_and_never_the_address() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let get = || {
+            reqwest::Client::builder()
+                .timeout(Duration::from_millis(50))
+                .build()
+                .unwrap()
+                .get(format!("http://{address}/x?tempauth=secret"))
+                .send()
+        };
+        let slow = no_answer(&get().await.unwrap_err());
+        assert!(slow.contains("in time"), "{slow}");
+        drop(listener);
+        let refused = no_answer(&get().await.unwrap_err());
+        assert!(refused.contains("cannot be reached ("), "{refused}");
+        assert!(!format!("{slow}{refused}").contains("secret"));
+    }
 
     #[test]
     fn graph_url_refuses_other_hosts() {
