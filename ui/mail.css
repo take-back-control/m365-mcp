@@ -1,7 +1,7 @@
 .m{border-top:1px solid var(--line)}
 .m>button{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:0 10px;width:100%;padding:10px 6px;border-radius:8px}.m>button:hover{background:var(--bg2)}
 .dot{width:8px;height:8px;border-radius:50%;margin-top:6px}.new .dot{background:var(--accent)}
-.m .n{min-width:0}.m .n>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.m .f{color:var(--fg2)}.new .f,.new .s{font-weight:650;color:var(--fg)}
+.m .n{min-width:0;grid-area:1/2/2/4}.m .n .f{padding-right:98px}.m time{grid-area:1/3}.m .n>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.m .f{color:var(--fg2)}.new .f,.new .s{font-weight:650;color:var(--fg)}
 .m .p{color:var(--fg2);font-size:13px}.m time{color:var(--fg2);font-size:13px;font-variant-numeric:tabular-nums}
 .warn{display:inline-block;margin:0 0 10px;padding:4px 10px;border-radius:6px;background:var(--now);color:var(--on-now);font-size:13px}
 .warn.small{margin:2px 0;padding:0 7px;font-size:12px}

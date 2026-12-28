@@ -11,6 +11,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- In the list of messages, subjects and previews use the full width; on phones less is cut off.
 - Errors say what is wrong with Microsoft 365 and what to do: too many requests, not available, unreachable, no answer in time. Before, most named only the technical cause.
 - The start page and the README name the current menus of Claude and ChatGPT.
 - A call that lacks fields inside an object or a list is told all of them at once.
