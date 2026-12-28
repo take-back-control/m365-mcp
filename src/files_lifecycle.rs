@@ -884,7 +884,7 @@ fn chunk_error(status: u16, body: &str) -> ErrorData {
         )),
         500..=599 => unknown_chunk(&format!("{status}: {message}")),
         _ => invalid(format!(
-            "SharePoint refused the chunk ({status}): {message}"
+            "SharePoint refused this upload request ({status}): {message}"
         )),
     }
 }
