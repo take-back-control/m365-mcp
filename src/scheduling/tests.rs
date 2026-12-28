@@ -840,3 +840,15 @@ async fn an_unconfirmed_event_action_is_unknown_and_not_retried() {
     assert!(error.contains("unknown"), "{error}");
     assert_eq!(graph.seen().len(), 1);
 }
+
+#[test]
+fn a_bound_may_leave_out_the_seconds() {
+    for raw in [
+        "2026-11-12T09:00Z",
+        "2026-11-12T17:00+08:00",
+        "2026-11-12T09:00",
+    ] {
+        let at = super::utc_bound(raw, "start").unwrap();
+        assert_eq!(at.to_rfc3339(), "2026-11-12T09:00:00+00:00", "{raw}");
+    }
+}
