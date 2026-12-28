@@ -324,7 +324,8 @@ impl M365McpService {
                         format!(
                             "team {team_id} is not one of the teams you have joined \
                              (/me/joinedTeams), and these tools act only in your own teams, \
-                             even when your account could administer others"
+                             even when your account could administer others; give the id from \
+                             list_joined_teams, not the name"
                         ),
                     ));
                 }

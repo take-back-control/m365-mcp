@@ -152,8 +152,9 @@ impl M365McpService {
         Parameters(params): Parameters<UpdateDetailsParams>,
     ) -> Result<rmcp::model::CallToolResult, ErrorData> {
         let path = format!("{}/details", task_path(&params.task_id)?);
-        let body = details_body(&params)?;
+        let mut body = details_body(&params)?;
         let current = self.get(&ctx, &path).await?;
+        fit_details(&mut body, &current)?;
         let etag = etag(&current, "task details")?;
         let updated = self
             .write_with(
@@ -555,6 +556,33 @@ fn bounded<T>(list: Option<&Vec<T>>, field: &str) -> Result<usize, ErrorData> {
     Ok(count)
 }
 
+/// Puts new checklist items behind those of `current`, and refuses a change to
+/// an item it does not have: Planner would add an empty one.
+fn fit_details(body: &mut Value, current: &Value) -> Result<(), ErrorData> {
+    let stored = current.get("checklist").and_then(Value::as_object);
+    let last = stored
+        .into_iter()
+        .flat_map(Map::values)
+        .filter_map(|item| item.get("orderHint")?.as_str())
+        .max()
+        .unwrap_or_default();
+    let changes = body.get_mut("checklist").and_then(Value::as_object_mut);
+    for (id, item) in changes.into_iter().flatten() {
+        if let Some(Value::String(hint)) = item.get_mut("orderHint") {
+            hint.insert_str(0, last);
+        } else if stored.is_none_or(|stored| !stored.contains_key(id)) {
+            return Err(ErrorData::invalid_params(
+                format!(
+                    "nothing was changed: the task has no checklist item with the id {id}; \
+                     get_planner_task lists them as `checklist`"
+                ),
+                None,
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn details_body(params: &UpdateDetailsParams) -> Result<Value, ErrorData> {
     let mut body = Map::new();
     if let Some(description) = &params.description {
@@ -577,13 +605,15 @@ fn details_body(params: &UpdateDetailsParams) -> Result<Value, ErrorData> {
     }
     let mut checklist = Map::new();
     bounded(params.add_checklist_items.as_ref(), "add_checklist_items")?;
-    for item in params.add_checklist_items.iter().flatten() {
+    for (index, item) in params.add_checklist_items.iter().flatten().enumerate() {
         checklist.insert(
             new_key(),
             json!({
                 "@odata.type": "microsoft.graph.plannerChecklistItem",
                 "title": title(item)?,
                 "isChecked": false,
+                // Behind the item before it; `fit_details` adds the last one there is.
+                "orderHint": " !".repeat(index + 1),
             }),
         );
     }
@@ -816,10 +846,15 @@ mod tests {
     /// reference under Planner's encoded key.
     #[tokio::test]
     async fn task_details_change_with_the_read_etag_in_planners_shapes() {
+        let stored = json!({"checklist": {
+            "d280ed1a": {"title": "Outline", "orderHint": "8586"},
+            "a93c": {"title": "Old", "orderHint": "8585"},
+        }});
         let (graph, session) = family_stub(
             vec![
-                (200, tagged(&json!({}))),
+                (200, tagged(&stored)),
                 (200, tagged(&json!({"checklist": {}}))),
+                (200, tagged(&stored)),
             ],
             None,
             Some(JORDAN),
@@ -832,7 +867,7 @@ mod tests {
                 json!({
                     "task_id": TASK,
                     "description": "Call Nat\nthen write up",
-                    "add_checklist_items": ["Draft"],
+                    "add_checklist_items": ["Draft", "Review"],
                     "check_items": ["d280ed1a"],
                     "remove_checklist_items": ["a93c"],
                     "add_references": [{"url": "https://developer.microsoft.com/graph", "alias": "Graph"}],
@@ -862,6 +897,10 @@ mod tests {
         assert_eq!(added.len(), 1, "{checklist:?}");
         assert_eq!(added[0].0.len(), 36, "a GUID key: {}", added[0].0);
         assert_eq!(added[0].1["isChecked"], json!(false));
+        assert_eq!(added[0].1["orderHint"], json!("8586 !"));
+        assert!(checklist.values().any(|item| {
+            item["title"] == json!("Review") && item["orderHint"] == json!("8586 ! !")
+        }));
         assert_eq!(
             body["references"]["https%3A//developer%2Emicrosoft%2Ecom/graph"]["alias"],
             json!("Graph")
@@ -870,6 +909,10 @@ mod tests {
             body["references"]["https%3A//www%2Ebing%2Ecom"],
             Value::Null
         );
+        let by_title = json!({"task_id": TASK, "check_items": ["Outline"]});
+        let refused = session.call("update_planner_task_details", by_title).await;
+        assert!(refused.is_err());
+        assert_eq!(graph.seen().len(), 3, "read, not written");
     }
 
     /// Deleting a task reads it first and sends its etag, once; a 412 is

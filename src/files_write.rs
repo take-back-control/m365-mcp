@@ -955,7 +955,7 @@ fn file_write_error(error: &GraphError, check: &str) -> ErrorData {
             error.message
         )),
         Some(404) => invalid(format!(
-            "Microsoft Graph found no such drive, folder or item for the signed-in user; it may \
+            "Microsoft Graph found no such drive, folder, item or worksheet for the signed-in user; it may \
              not exist or may not be visible to them. Nothing was changed ({})",
             error.message
         )),
@@ -987,8 +987,9 @@ fn read_error(error: &GraphError) -> ErrorData {
             None,
         ),
         Some(404) => invalid(
-            "Microsoft Graph found no such drive or item for the signed-in user; it may not \
-             exist or may not be visible to them"
+            "Microsoft Graph found no such drive or item, or in a workbook no such sheet or \
+             table, for the signed-in user; it may not exist or may not be visible to them. \
+             list_worksheets returns the names of the sheets"
                 .to_owned(),
         ),
         _ => map_graph_error(error),

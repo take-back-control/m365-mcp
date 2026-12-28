@@ -772,8 +772,8 @@ fn mention_names(mentions: &[MentionParam]) -> Result<Vec<String>, ErrorData> {
         if !is_object_id(&mention.user_id) {
             return Err(ErrorData::invalid_params(
                 format!(
-                    "mentions[{index}].user_id is not an Entra object id (a GUID such as \
-                     list_chat_members returns as userId)"
+                    "mentions[{index}].user_id is not an Entra object id (a GUID, which \
+                     list_chat_members returns as `userId` and find_people as `id`)"
                 ),
                 None,
             ));

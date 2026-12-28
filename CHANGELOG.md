@@ -27,6 +27,8 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 - `update_mailbox_settings` sends the working hours that do not change as well. Microsoft does not say whether it keeps the ones left out.
 - A file over the size limit and a refused address name that reason. Before, the error said that Microsoft Graph was unavailable.
 - The text and links of an HTML message leave out comments, text for Outlook only and the page title, and text after odd tags such as `<style-guide>` is no longer lost.
+- `update_planner_task_details` refuses a checklist item that the task does not have. Before, ticking one by its title could add an empty item.
+- Planner checklists come back in their own order, and new items go to the end in the order given.
 - `get_page_content` returns the title of a OneNote page as `title`.
 - `sharepoint_read_file` reads text files in UTF-16 and Windows-1252.
 
