@@ -29,6 +29,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
+- Bold text, links and other formatting in emails and chats no longer put spaces into words or before a full stop.
 - A text or file name with hidden characters that make `invoice…fdp.exe` look like a PDF is flagged as `suspicious`.
 - **Security:** reading a document is limited to 208 MiB of memory, or 416 MiB for files over 1 MiB, which are read one at a time. Before, a file of a few kilobytes could use up the memory of the server and end every session.
 - `teams_digest` asks for fewer chats at once when their messages are too large to read together, and names a chat that is too large alone.

@@ -319,6 +319,12 @@ pub fn strip_html(html: &str) -> String {
                 text.push('\n');
                 cell = text.len();
             }
+            // These only change how the text around them looks.
+            "a" | "/a" | "at" | "/at" | "b" | "/b" | "big" | "/big" | "code" | "/code" | "del"
+            | "/del" | "em" | "/em" | "font" | "/font" | "i" | "/i" | "ins" | "/ins" | "mark"
+            | "/mark" | "o:p" | "/o:p" | "s" | "/s" | "small" | "/small" | "span" | "/span"
+            | "strike" | "/strike" | "strong" | "/strong" | "sub" | "/sub" | "sup" | "/sup"
+            | "u" | "/u" | "wbr" => {}
             // Teams puts the character of an emoji in `alt` only.
             "emoji" => text.push_str(
                 raw.split_once("alt=\"")
@@ -493,6 +499,11 @@ mod tests {
             ("<svg><title/></svg>a", "a"),
             ("a<img alt=\"<!-- x > y\" src='<title>'>b", "a b"),
             ("a<p title=it's>b</p>", "a b"),
+            // Words that change their look in the middle stay whole.
+            (
+                "until <b>5 Janu</b>ary, see <a href='x'>here</a>.<o:p></o:p>",
+                "until 5 January, see here.",
+            ),
             ("a<p title=\"x>b", "a b"),
             ("1 < 2 <3 > 0", "1 < 2 <3 > 0"),
         ] {
