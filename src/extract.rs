@@ -48,6 +48,10 @@ pub const MAX_TEXT_BYTES: usize = 8 * 1024 * 1024;
 /// The most one archive member may decompress to.
 pub const MAX_MEMBER_BYTES: u64 = 64 * 1024 * 1024;
 
+/// The most memory (address space) one child may use. Two run at once, and both
+/// fit beside the server in the 512 MiB its container usually has.
+const MAX_CHILD_MEMORY: u64 = 224 * 1024 * 1024;
+
 /// How long one extraction may take before the child is killed.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -249,7 +253,7 @@ pub async fn run_child(
         Some(EXIT_UNREADABLE) if !reason.is_empty() => Err(reason),
         _ => Err(
             "the document could not be parsed (the text extractor stopped abnormally, which \
-             a malformed or unusual file causes)"
+             a malformed or unusual file causes, or one that needs too much memory)"
                 .to_owned(),
         ),
     }
@@ -275,10 +279,12 @@ pub fn child_main(args: &[String]) -> Option<i32> {
     let Some(format) = args.get(2).and_then(|raw| Format::parse(raw)) else {
         return fail("unknown document format");
     };
-    // If a document still exhausts the pod's memory, the kernel must kill
-    // this child and not the server beside it: raise our own OOM score to the
-    // maximum (raising needs no privilege). Best effort; a kernel without the
-    // file changes nothing else.
+    // A few kilobytes can unfold to gigabytes, in a PDF stream or in paths
+    // repeated per slide. Past the limit an allocation fails, which ends this
+    // child alone. Best effort: macOS does not enforce it.
+    let _ = rlimit::setrlimit(rlimit::Resource::AS, MAX_CHILD_MEMORY, MAX_CHILD_MEMORY);
+    // If the pod's memory still runs out, the kernel should kill this child and
+    // not the server beside it, so raise our own OOM score to the maximum.
     let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
     let mut bytes = Vec::new();
     if std::io::stdin().read_to_end(&mut bytes).is_err() {

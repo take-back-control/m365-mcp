@@ -83,6 +83,29 @@ fn a_document_that_panics_the_parser_ends_only_the_child() {
     assert!(output.stdout.is_empty());
 }
 
+/// A few kilobytes whose slides all share one long path unfold to 2 GB. The
+/// child runs into its memory limit; macOS does not enforce that limit.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_document_that_needs_too_much_memory_ends_only_the_child() {
+    let relations = format!(
+        r#"<Relationships><Relationship Id="a" Type="t" Target="{}"/></Relationships>"#,
+        "a".repeat(1 << 20)
+    );
+    let slides = format!("<p>{}</p>", r#"<sldId r:id="a"/>"#.repeat(2000));
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, text) in [
+        ("ppt/_rels/presentation.xml.rels", relations),
+        ("ppt/presentation.xml", slides),
+    ] {
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file(name, options).unwrap();
+        writer.write_all(text.as_bytes()).unwrap();
+    }
+    let output = extract("pptx", &writer.finish().unwrap().into_inner());
+    assert_eq!(output.status.code(), None, "{output:?}");
+}
+
 #[test]
 fn an_unreadable_document_exits_two_with_one_line_of_reason() {
     let output = extract("docx", b"not a zip");

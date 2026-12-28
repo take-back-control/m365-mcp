@@ -81,7 +81,7 @@ call again with `part` set to `nextPart` until it is null. Legacy binary `.doc`/
 `panic = "abort"` and document parsers panic on malformed files (a PDF page
 without a `MediaBox` does it to the PDF parser used here), so the server starts
 its own binary as `m365-mcp extract-text <format>` with an empty environment,
-the file on stdin and a 30-second deadline. A panic, hang or zip bomb is that
+the file on stdin, a 30-second deadline and at most 224 MiB of memory. A panic, hang or zip bomb is that
 one file's failure. `tests/extract_child.rs` drives the real child.
 
 For reading a drive's documents rather than taking an inventory,
