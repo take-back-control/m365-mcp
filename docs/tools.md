@@ -4,7 +4,7 @@
 |---|---|
 | `whoami` | Graph `/me` |
 | `list_mail_folders` | Inbox / Drafts / custom, one level at a time: `parent` lists a folder's subfolders; `complete` and `next_link` |
-| `list_messages` | `folder=inbox` (default), `drafts`, `sentitems`, `all`, or a folder id; `note` gives the `skip` for the next page when more exist |
+| `list_messages` | `folder=inbox` (default), `drafts`, `sentitems`, `all`, or a folder id; `conversation_id` lists one conversation; `note` gives the `skip` for the next page when more exist |
 | `get_message` | sandboxed text body in windows of 40,000 characters (`text_offset`, `textNextOffset`), plus `links` (each `text`, `url`, `host`, `cloudFile`; at most 50, `linksTruncated`), because the text body drops link targets and a document shared as a cloud link is not an attachment |
 | `search_messages` | Graph `$search` |
 | `get_unread_summary` | Inbox unread count + newest |

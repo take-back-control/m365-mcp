@@ -5,7 +5,11 @@ const person = (text) => { const m = /^(<email:name trust="external">[\s\S]*<\/e
 const time365 = (value, allDay) => { const text = value?.dateTime || ""; return allDay ? text.slice(0, 10) : /^(UTC|Etc\/(UTC|GMT))$/i.test(value?.timeZone || "") ? text.replace(/(\.\d{3})\d*$/, "$1") + "Z" : text; };
 const event365 = (e) => ({
   summary: bare(e.subject), start: time365(e.start, e.isAllDay), end: time365(e.end, e.isAllDay), all_day: e.isAllDay, location: bare(e.location), organizer: person(e.organizer),
-  attendees: (e.attendees || []).map((a) => bare(a?.emailAddress?.name) || a?.emailAddress?.address).filter(Boolean),
+  // Two people can have one name, so the answer goes behind it here.
+  attendees: (e.attendees || []).map((a) => {
+    const name = bare(a?.emailAddress?.name) || a?.emailAddress?.address, answer = a?.status?.response;
+    return name && name + (ANSWERS[answer === "tentativelyAccepted" ? "tentative" : answer] || "");
+  }).filter(Boolean),
   status: e.isCancelled ? "cancelled" : { tentativelyAccepted: "tentative", notResponded: "unanswered", declined: "declined" }[e.responseStatus?.response],
   // The meeting link first: the text after it is the sender's and can hold many links.
   description: [e.onlineMeeting?.joinUrl || e.onlineMeetingUrl, bare(e.body?.content ?? e.preview)].filter(Boolean).join("\n\n"),
@@ -61,6 +65,7 @@ const STATUS = { cancelled: "Cancelled", tentative: "Tentative", declined: "Decl
 const kind = (e) => [Object.hasOwn(STATUS, e.status?.toLowerCase()) && e.status.toLowerCase(), e.transparency?.toUpperCase() === "TRANSPARENT" && "free"].filter(Boolean).join(" ");
 const told = (e) => { const text = [STATUS[e.status?.toLowerCase()], e.transparency?.toUpperCase() === "TRANSPARENT" && "Free"].filter(Boolean).join(", "); return text && spoken(", " + text); };
 const title = (e) => e.summary || "No title";
+const ANSWERS = { accepted: " (accepted)", declined: " (declined)", tentative: " (maybe)", delegated: " (sends somebody else)" };
 const mailbox = (text) => String(text).replace(/^mailto:/i, "");
 function when(item) {
   if (item.day === null) {
@@ -88,7 +93,7 @@ function details(event) {
   const urls = host.canOpenLinks ? links(event) : [];
   return h("div", { class: "more" },
     h("dl", {}, row("Calendar", event.calendar), row("Place", event.location), row("Organizer", event.organizer && mailbox(event.organizer)),
-      row("Invited", event.attendees?.length > 0 && event.attendees.map(mailbox).join(", ")), row("Status", notes), row("Time zone", event.timezone)),
+      row("Invited", event.attendees?.length > 0 && event.attendees.map((who) => mailbox(who) + (ANSWERS[event.attendee_answers?.[who]] || "")).join(", ")), row("Status", notes), row("Time zone", event.timezone)),
     event.description && h("div", {}, event.description.length > 1200 ? event.description.slice(0, 1200) + "…" : event.description),
     urls.length > 0 && h("p", { class: "nav", style: { "flex-wrap": "wrap", margin: "10px 0 0" } }, urls.map((url) => h("button", { class: "btn", onclick: () => openLink(url) }, "Open " + url.hostname))));
 }
