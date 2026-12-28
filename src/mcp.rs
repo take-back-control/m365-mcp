@@ -2826,7 +2826,13 @@ pub fn map_graph_error(error: &GraphError) -> ErrorData {
         );
     }
     if error.status.is_none() {
-        return ErrorData::internal_error(error.message.clone(), None);
+        let passing = [crate::graph::TIMED_OUT, crate::graph::BROKE_OFF];
+        let next = if passing.contains(&error.message.as_str()) {
+            "; try again in a few minutes"
+        } else {
+            ""
+        };
+        return ErrorData::internal_error(format!("{}{next}", error.message), None);
     }
     if error.is_transient() {
         // **The delay Graph named reaches the caller.** The client is what

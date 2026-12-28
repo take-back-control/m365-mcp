@@ -498,7 +498,8 @@ impl GraphClient {
             let response = match answered {
                 Ok(response) => response,
                 Err(graph_error) => {
-                    if attempt == max_attempts {
+                    // Three waits of 30 seconds outlast most MCP clients.
+                    if attempt == max_attempts || graph_error.message == TIMED_OUT {
                         return Err(graph_error);
                     }
                     let wait = exponential_backoff(attempt);
@@ -793,6 +794,8 @@ fn refuse_web_page(content_type: Option<&str>) -> Result<(), GraphError> {
 }
 
 const UNREACHABLE: &str = "Microsoft 365 cannot be reached";
+pub const TIMED_OUT: &str = "Microsoft 365 did not answer in time";
+pub const BROKE_OFF: &str = "the connection to Microsoft 365 broke off";
 
 /// Why there was no complete answer. **Never the URL**, which reqwest's
 /// `Display` appends: a download link carries SharePoint's `tempauth`
@@ -811,9 +814,9 @@ fn no_answer(error: &reqwest::Error) -> String {
         };
         format!("{UNREACHABLE}{cause}; try again in a few minutes")
     } else if error.is_timeout() {
-        "Microsoft 365 did not answer in time".to_owned()
+        TIMED_OUT.to_owned()
     } else {
-        "the connection to Microsoft 365 broke off".to_owned()
+        BROKE_OFF.to_owned()
     }
 }
 
@@ -975,6 +978,27 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_read_that_timed_out_is_not_repeated() {
+        // Connections are made by the system; nobody ever answers them.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let graph = GraphClient {
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_millis(100))
+                .build()
+                .unwrap(),
+            ..GraphClient::with_base_url(base)
+        };
+        let error = graph.get("t", "/me").await.unwrap_err();
+        assert_eq!(error.message, TIMED_OUT);
+        assert!(listener.accept().is_ok());
+        assert!(listener.accept().is_err(), "asked again");
+        let shown = crate::mcp::map_graph_error(&error).message;
+        assert!(shown.ends_with("; try again in a few minutes"), "{shown}");
+    }
 
     #[tokio::test]
     async fn a_missing_answer_names_the_cause_and_never_the_address() {

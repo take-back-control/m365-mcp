@@ -416,7 +416,9 @@ impl M365McpService {
     async fn open_file(&self, url: &str) -> Result<(usize, Content), ErrorData> {
         let failed = |error: GraphError| {
             ErrorData::internal_error(
-                format!("the file could not be fetched from SharePoint: {error}"),
+                format!(
+                    "the file could not be fetched from SharePoint: {error}; nothing was attached"
+                ),
                 None,
             )
         };

@@ -13,6 +13,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- When Microsoft 365 hangs, a call gives up after 30 seconds. Before, reading tried three times and took 90, longer than most apps wait.
 - An error about a field inside an argument reads "The tool did not run: …" and names each valid field once.
 - In the list of messages, subjects and previews use the full width; on phones less is cut off.
 - Errors say what is wrong with Microsoft 365 and what to do: too many requests, not available, unreachable, no answer in time. Before, most named only the technical cause.
