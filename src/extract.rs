@@ -48,9 +48,17 @@ pub const MAX_TEXT_BYTES: usize = 8 * 1024 * 1024;
 /// The most one archive member may decompress to.
 pub const MAX_MEMBER_BYTES: u64 = 64 * 1024 * 1024;
 
-/// The most memory (address space) one child may use. Two run at once, and both
-/// fit beside the server in the 512 MiB its container usually has.
-const MAX_CHILD_MEMORY: u64 = 224 * 1024 * 1024;
+/// The most memory (address space) one child may use for a document of `len`
+/// bytes, and its share of [`MAX_CONCURRENT_EXTRACTIONS`]. A large document
+/// runs alone. Either way it fits beside the server in the 512 MiB its
+/// container usually has.
+const fn child_budget(len: usize) -> (u64, u32) {
+    if len > 1024 * 1024 {
+        (416 * 1024 * 1024, 2)
+    } else {
+        (208 * 1024 * 1024, 1)
+    }
+}
 
 /// How long one extraction may take before the child is killed.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
@@ -156,7 +164,7 @@ pub async fn extract_text(format: Format, bytes: Vec<u8>) -> Result<Extracted, S
     // Each extraction may use a lot of memory for a hostile file; two at once
     // bounds the total, and a third waits rather than adding to it.
     let _slot = EXTRACTIONS
-        .acquire()
+        .acquire_many(child_budget(bytes.len()).1)
         .await
         .map_err(|_| "the text extractor is shutting down".to_owned())?;
     if cfg!(test) {
@@ -169,14 +177,14 @@ pub async fn extract_text(format: Format, bytes: Vec<u8>) -> Result<Extracted, S
     run_child(&program, &[CHILD_ARG, format.as_str()], bytes, TIMEOUT).await
 }
 
-/// Runs `program args…` with `input` on stdin and an empty environment, and
-/// reads its stdout as the extracted text under the exit-status protocol of
-/// [`child_main`]. Killed at `timeout` or when dropped.
 /// Extractions running at once, across every session.
 pub const MAX_CONCURRENT_EXTRACTIONS: usize = 2;
 static EXTRACTIONS: std::sync::LazyLock<tokio::sync::Semaphore> =
     std::sync::LazyLock::new(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_EXTRACTIONS));
 
+/// Runs `program args…` with `input` on stdin and an empty environment, and
+/// reads its stdout as the extracted text under the exit-status protocol of
+/// [`child_main`]. Killed at `timeout` or when dropped.
 pub async fn run_child(
     program: &std::path::Path,
     args: &[&str],
@@ -279,10 +287,6 @@ pub fn child_main(args: &[String]) -> Option<i32> {
     let Some(format) = args.get(2).and_then(|raw| Format::parse(raw)) else {
         return fail("unknown document format");
     };
-    // A few kilobytes can unfold to gigabytes, in a PDF stream or in paths
-    // repeated per slide. Past the limit an allocation fails, which ends this
-    // child alone. Best effort: macOS does not enforce it.
-    let _ = rlimit::setrlimit(rlimit::Resource::AS, MAX_CHILD_MEMORY, MAX_CHILD_MEMORY);
     // If the pod's memory still runs out, the kernel should kill this child and
     // not the server beside it, so raise our own OOM score to the maximum.
     let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
@@ -290,6 +294,11 @@ pub fn child_main(args: &[String]) -> Option<i32> {
     if std::io::stdin().read_to_end(&mut bytes).is_err() {
         return fail("the document could not be read from stdin");
     }
+    // A few kilobytes can unfold to gigabytes, in a PDF stream or in paths
+    // repeated per slide. Past the limit an allocation fails, which ends this
+    // child alone. Best effort: macOS does not enforce it.
+    let (memory, _) = child_budget(bytes.len());
+    let _ = rlimit::setrlimit(rlimit::Resource::AS, memory, memory);
     match extract(format, &bytes) {
         Ok(extracted) => {
             let mut stdout = std::io::stdout().lock();
