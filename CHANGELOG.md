@@ -20,6 +20,8 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 - `update_event` keeps the length of an event when only `start` is given. Before, `end` was required as well.
 - An all-day event takes plain days such as `2026-10-06`, and `flag_message` a due time without a start.
 - `create_contact` and `update_contact` take an email address as plain text.
+- `upload_session_status` and `cancel_upload_session` say what is known when SharePoint does not answer.
+- An unknown or misspelled column of a SharePoint list is answered with where to find its name, a file that is not checked out is named as a reason, and `get_presence` refuses a plain name.
 - A name given in place of an id, such as a folder name, is named as a possible reason when nothing is found.
 
 ### Fixed

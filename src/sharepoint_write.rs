@@ -205,8 +205,8 @@ pub fn validated_field_name(raw: &str) -> Result<(), ErrorData> {
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
     if !first_ok || raw.len() > 255 || !raw.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(invalid(format!(
-            "field {raw:?} is not a column internal name (letters, digits and _, not starting \
-             with a digit)"
+            "field {raw:?} is not a column's internal name (letters, digits and _, such as \
+             Due_x0020_Date for Due Date); sharepoint_get_list shows it as `name`"
         )));
     }
     if raw.starts_with("odata") || raw.eq_ignore_ascii_case("id") {
@@ -298,8 +298,8 @@ fn list_write_error(error: &GraphError) -> ErrorData {
         )),
         Some(400) => invalid(format!(
             "Microsoft Graph refused the fields (400), usually a column name that is not the \
-             internal name, a read-only column, or a value of the wrong type. Nothing was \
-             changed ({})",
+             internal name, a read-only column, or a value of the wrong type; \
+             sharepoint_get_list shows the name and type of each. Nothing was changed ({})",
             error.message
         )),
         _ => write_error(error, CHECK),

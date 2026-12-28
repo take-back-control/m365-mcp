@@ -381,6 +381,15 @@ fn people(raw: &[String]) -> Result<Vec<String>, ErrorData> {
                 None,
             ));
         }
+        if !person.contains('@') && !is_guid_like(person) {
+            return Err(ErrorData::invalid_params(
+                format!(
+                    "{person:?} is neither a user principal name nor a directory id; \
+                     find_people finds a person's address by name"
+                ),
+                None,
+            ));
+        }
         if !people.iter().any(|seen| seen.eq_ignore_ascii_case(person)) {
             people.push(person.to_owned());
         }
@@ -802,6 +811,13 @@ mod tests {
             .await;
         assert_eq!(graph.seen().len(), 1);
         assert_eq!(out["items"][0]["found"], json!(false));
+    }
+
+    #[test]
+    fn a_plain_name_is_not_looked_up() {
+        let error = super::people(&["Marco".to_owned()]).unwrap_err();
+        assert!(error.message.contains("find_people"), "{}", error.message);
+        assert!(super::people(&["a_b.com#EXT#@contoso.onmicrosoft.com".to_owned()]).is_ok());
     }
 
     #[tokio::test]

@@ -601,10 +601,11 @@ impl M365McpService {
         Parameters(params): Parameters<SessionParams>,
     ) -> Result<CallToolResult, ErrorData> {
         let (size, url) = self.upload_session(&ctx, &params.session)?;
-        let response =
-            UPLOADS.get(&url).send().await.map_err(|error| {
-                ErrorData::internal_error(error.without_url().to_string(), None)
-            })?;
+        let response = UPLOADS
+            .get(&url)
+            .send()
+            .await
+            .map_err(|error| no_upload_answer(&error, "Nothing was changed; ask again"))?;
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
         if !status.is_success() {
@@ -639,11 +640,13 @@ impl M365McpService {
         Parameters(params): Parameters<SessionParams>,
     ) -> Result<CallToolResult, ErrorData> {
         let (_, url) = self.upload_session(&ctx, &params.session)?;
-        let response = UPLOADS
-            .delete(&url)
-            .send()
-            .await
-            .map_err(|error| unknown_chunk(&error.without_url().to_string()))?;
+        let response = UPLOADS.delete(&url).send().await.map_err(|error| {
+            no_upload_answer(
+                &error,
+                "The upload may or may not be cancelled; cancel it again. An unfinished \
+                     upload makes no file and expires on its own",
+            )
+        })?;
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
@@ -828,6 +831,18 @@ pub fn chunk_answer(status: u16, answer: &Value, sent_to: u64, size: u64) -> Val
     })
 }
 
+fn no_upload_answer(error: &reqwest::Error, advice: &str) -> ErrorData {
+    let why = if error.is_timeout() {
+        "did not answer in time"
+    } else {
+        "could not be reached"
+    };
+    ErrorData::internal_error(
+        format!("The SharePoint upload address {why}. {advice}"),
+        None,
+    )
+}
+
 fn unknown_chunk(detail: &str) -> ErrorData {
     ErrorData::internal_error(
         format!(
@@ -896,8 +911,9 @@ fn lifecycle_error(error: &GraphError) -> ErrorData {
             error.message
         )),
         Some(400) => invalid(format!(
-            "Microsoft Graph refused the request (400), for instance an inherited permission, \
-             which must be changed where it is set. Nothing was changed ({})",
+            "Microsoft Graph refused the request (400), for instance a file that is not checked \
+             out, or an inherited permission, which must be changed where it is set. Nothing was \
+             changed ({})",
             error.message
         )),
         _ => write_error(error, CHECK),
