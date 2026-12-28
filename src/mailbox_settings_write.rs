@@ -149,7 +149,27 @@ impl M365McpService {
         ctx: RequestContext<RoleServer>,
         Parameters(params): Parameters<UpdateMailboxSettingsParams>,
     ) -> Result<rmcp::model::CallToolResult, ErrorData> {
-        let body = settings_body(&params)?;
+        let mut body = settings_body(&params)?;
+        if let Some(hours) = body.get_mut("workingHours").and_then(Value::as_object_mut)
+            && hours.len() < WORKING_HOURS_FIELDS
+        {
+            // Graph does not say what becomes of the ones left out.
+            let current = self.get(&ctx, SETTINGS_PATH).await?;
+            for (name, value) in current["workingHours"].as_object().into_iter().flatten() {
+                if !name.starts_with('@') && !value.is_null() {
+                    hours.entry(name).or_insert_with(|| value.clone());
+                }
+            }
+            let time = |name: &str| hours.get(name).and_then(Value::as_str);
+            if let (Some(start), Some(end)) = (time("startTime"), time("endTime"))
+                && end <= start
+            {
+                return Err(invalid(format!(
+                    "the working day would end at {end}, not after its start at {start}; give \
+                     both working_hours_start and working_hours_end"
+                )));
+            }
+        }
         let updated = self
             .write(&ctx, Method::PATCH, SETTINGS_PATH, Some(body))
             .await
@@ -158,6 +178,9 @@ impl M365McpService {
         structured(project(&updated, chrono::Utc::now()))
     }
 }
+
+/// `daysOfWeek`, `startTime`, `endTime` and `timeZone`.
+const WORKING_HOURS_FIELDS: usize = 4;
 
 fn invalid(message: impl Into<String>) -> ErrorData {
     ErrorData::invalid_params(message.into(), None)
@@ -570,6 +593,36 @@ mod tests {
                 "delegateMeetingMessageDeliveryOptions": "sendToDelegateAndPrincipal",
             })
         );
+    }
+
+    #[tokio::test]
+    async fn a_new_start_of_work_keeps_the_other_working_hours() {
+        let stored = json!({"workingHours": {
+            "daysOfWeek": ["monday", "friday"],
+            "startTime": "09:00:00.0000000",
+            "endTime": "17:00:00.0000000",
+            "timeZone": {"name": "Singapore Standard Time"},
+        }});
+        let answers = vec![(200, stored.clone()), (200, stored.clone())];
+        let (graph, session) = family_stub(answers, None, Some(JORDAN), ON).await;
+        session
+            .expect(
+                "update_mailbox_settings",
+                json!({"working_hours_start": "08:30"}),
+            )
+            .await;
+        let mut expected = stored.clone();
+        expected["workingHours"]["startTime"] = json!("08:30:00.0000000");
+        assert_eq!(graph.seen()[1].json(), expected);
+
+        let (graph, session) = family_stub(vec![(200, stored)], None, Some(JORDAN), ON).await;
+        let late = json!({"working_hours_start": "18:00"});
+        let error = session
+            .call("update_mailbox_settings", late)
+            .await
+            .unwrap_err();
+        assert!(error.contains("working_hours_end"), "{error}");
+        assert_eq!(graph.seen().len(), 1);
     }
 
     /// Bad input is refused before Graph is asked, and no write takes a user.

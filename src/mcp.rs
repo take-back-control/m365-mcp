@@ -2806,10 +2806,13 @@ pub fn map_graph_error(error: &GraphError) -> ErrorData {
             None,
         );
     }
-    if error.status == Some(reqwest::StatusCode::NOT_FOUND) {
+    // Exchange answers a folder name in place of its id with 400.
+    let malformed_id = error.status == Some(reqwest::StatusCode::BAD_REQUEST)
+        && error.message.contains("ErrorInvalidIdMalformed");
+    if error.status == Some(reqwest::StatusCode::NOT_FOUND) || malformed_id {
         return ErrorData::invalid_params(
             "Microsoft Graph resource not found: nothing has this id here. It may have been \
-             deleted, moved or cancelled; get a current id from the matching list or search tool",
+             deleted, moved or cancelled, or a name was given in place of an id; get a current id from the matching list or search tool",
             None,
         );
     }

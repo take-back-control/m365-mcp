@@ -19,9 +19,12 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 - Every start and end of a time window may leave out the seconds.
 - `update_event` keeps the length of an event when only `start` is given. Before, `end` was required as well.
 - An all-day event takes plain days such as `2026-10-06`, and `flag_message` a due time without a start.
+- `create_contact` and `update_contact` take an email address as plain text.
+- A name given in place of an id, such as a folder name, is named as a possible reason when nothing is found.
 
 ### Fixed
 
+- `update_mailbox_settings` sends the working hours that do not change as well. Microsoft does not say whether it keeps the ones left out.
 - A file over the size limit and a refused address name that reason. Before, the error said that Microsoft Graph was unavailable.
 - The text and links of an HTML message leave out comments, text for Outlook only and the page title, and text after odd tags such as `<style-guide>` is no longer lost.
 - `get_page_content` returns the title of a OneNote page as `title`.

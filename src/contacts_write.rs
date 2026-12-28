@@ -38,13 +38,21 @@ const MAX_FIELD_CHARS: usize = 256;
 const MAX_PHONE_CHARS: usize = 64;
 const MAX_NOTES_BYTES: usize = 32 * 1024;
 
+/// An address as text, or with the name shown beside it.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ContactEmail {
-    /// A bare address, `name@example.com`.
-    pub address: String,
-    /// The name shown with the address. Optional.
-    pub name: Option<String>,
+#[serde(
+    untagged,
+    deny_unknown_fields,
+    expecting = "an email address is a text, or an object with `address` and optionally `name`"
+)]
+pub enum ContactEmail {
+    Plain(String),
+    Named {
+        /// A bare address, `name@example.com`.
+        address: String,
+        /// The name shown with the address. Optional.
+        name: Option<String>,
+    },
 }
 
 /// The fields a contact write sets. On update, only the fields given change;
@@ -271,18 +279,19 @@ fn contact_body(fields: &ContactFields) -> Result<Value, ErrorData> {
         }
         let mut entries = Vec::new();
         for email in emails {
-            let address = email.address.trim();
+            let (given, name) = match email {
+                ContactEmail::Plain(address) => (address, None),
+                ContactEmail::Named { address, name } => (address, name.as_ref()),
+            };
+            let address = given.trim();
             if !is_address(address) {
                 return Err(ErrorData::invalid_params(
-                    format!(
-                        "email_addresses holds {:?}, which is not a bare email address",
-                        email.address
-                    ),
+                    format!("email_addresses holds {given:?}, which is not a bare email address"),
                     None,
                 ));
             }
             let mut entry = json!({ "address": address });
-            if let Some(name) = &email.name {
+            if let Some(name) = name {
                 entry["name"] = json!(line(name, "email name", MAX_FIELD_CHARS)?);
             }
             entries.push(entry);
@@ -396,7 +405,7 @@ mod tests {
         vec![
             (
                 "create_contact",
-                json!({"contact": {"given_name": "Nat", "email_addresses": [{"address": "nat@example.com"}]}}),
+                json!({"contact": {"given_name": "Nat", "email_addresses": ["nat@example.com"]}}),
             ),
             (
                 "update_contact",
