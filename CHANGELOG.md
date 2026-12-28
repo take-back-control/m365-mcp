@@ -11,6 +11,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- The start page and the README name the current menus of Claude and ChatGPT.
 - A call that lacks fields inside an object or a list is told all of them at once.
 - `find_meeting_times` says that only your own working hours count, and `update_event` that `forward_event` adds people.
 

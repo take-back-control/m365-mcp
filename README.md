@@ -350,8 +350,8 @@ Kubernetes: [`docs/deployment.md`](docs/deployment.md).
 
 | Client | How |
 |---|---|
-| Claude (web, desktop, mobile) | Settings → Connectors → Add custom connector → `https://<your-host>/mcp` |
-| ChatGPT | Settings → Apps & Connectors → Create → `https://<your-host>/mcp` (OAuth) |
+| Claude (web, desktop, mobile) | Customize → Connectors → Add → Add custom connector → `https://<your-host>/mcp` |
+| ChatGPT | Plugins → + → Add custom MCP server → `https://<your-host>/mcp` (OAuth) |
 | Claude Code | `claude mcp add --transport http m365 https://<your-host>/mcp` |
 | Other | Any client that speaks MCP Streamable HTTP (Cursor and Grok desktop callbacks are built in) |
 
