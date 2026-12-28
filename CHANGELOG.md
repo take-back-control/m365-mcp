@@ -17,6 +17,8 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 - A call that lacks fields inside an object or a list is told all of them at once.
 - `find_meeting_times` says that only your own working hours count, and `update_event` that `forward_event` adds people.
 - Every start and end of a time window may leave out the seconds.
+- `update_event` keeps the length of an event when only `start` is given. Before, `end` was required as well.
+- An all-day event takes plain days such as `2026-10-06`, and `flag_message` a due time without a start.
 
 ### Fixed
 

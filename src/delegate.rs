@@ -78,7 +78,7 @@ const MAX_BODY_BYTES: usize = 1024 * 1024;
 const MAX_INTERVAL: u32 = 99;
 const MAX_OCCURRENCES: u32 = 999;
 const SELECT_EVENT_GUARD: &str = "id,subject,type,isOrganizer,isCancelled,attendees,\
-     seriesMasterId,organizer,allowNewTimeProposals,isOnlineMeeting";
+     seriesMasterId,organizer,allowNewTimeProposals,isOnlineMeeting,isAllDay,start,end";
 
 /// A UPN is already validated as an addr-spec, so `@`, `.`, `-` and `_` are
 /// kept readable in the path and everything else is encoded.
@@ -258,7 +258,8 @@ pub struct CreateEventParams {
     /// `text` (the default) or `html`.
     pub body_type: Option<String>,
     pub location: Option<String>,
-    /// `start` and `end` must then be midnights, `end` the day after the last.
+    /// `start` and `end` are then days, `2026-10-06`, and `end` is the day after
+    /// the last one.
     pub is_all_day: Option<bool>,
     /// Attendee addresses. Each is emailed an invitation, so a non-empty
     /// list also needs `notify_attendees: true`.
@@ -302,9 +303,9 @@ pub struct UpdateEventParams {
     /// `text` (the default) or `html`.
     pub body_type: Option<String>,
     pub location: Option<String>,
-    /// New local start; needs `end` and `time_zone` too.
+    /// New local start; needs `time_zone` too.
     pub start: Option<String>,
-    /// New local end; goes with `start`.
+    /// New local end; goes with `start`. Omit it to keep the length.
     pub end: Option<String>,
     /// IANA or Windows zone of `start` and `end`.
     pub time_zone: Option<String>,
@@ -826,7 +827,7 @@ impl M365McpService {
     ) -> Result<rmcp::model::CallToolResult, ErrorData> {
         let acting = self.writing_for(&ctx, "update_event")?;
         require_nonempty(&params.event_id, "event_id")?;
-        let fields = event_update_fields(&params)?;
+        let mut fields = event_update_fields(&params)?;
         let path = event_path(&acting, &params.event_id);
         let current = self.guard_read(&ctx, &path).await?;
         let notifies = require_organised_target(
@@ -847,6 +848,10 @@ impl M365McpService {
                  replacing the body would remove them; change the text in Outlook"
                     .to_owned(),
             ));
+        }
+        if let Some(times) = moved_window(&params, &current)? {
+            fields["start"] = times["start"].clone();
+            fields["end"] = times["end"].clone();
         }
         let updated = self
             .write(&ctx, Method::PATCH, &path, Some(fields))
@@ -1714,6 +1719,17 @@ fn local_time(raw: &str, field: &str) -> Result<chrono::NaiveDateTime, ErrorData
         })
 }
 
+/// An all-day event may name its days without a time.
+fn event_time(raw: &str, field: &str, all_day: bool) -> Result<chrono::NaiveDateTime, ErrorData> {
+    let day = all_day
+        .then(|| raw.parse::<chrono::NaiveDate>().ok())
+        .flatten();
+    day.map_or_else(
+        || local_time(raw, field),
+        |day| Ok(day.and_time(chrono::NaiveTime::MIN)),
+    )
+}
+
 fn window(start: &str, end: &str, time_zone: &str, all_day: bool) -> Result<Value, ErrorData> {
     let valid_zone = !time_zone.trim().is_empty()
         && time_zone.len() <= 100
@@ -1726,9 +1742,16 @@ fn window(start: &str, end: &str, time_zone: &str, all_day: bool) -> Result<Valu
             None,
         ));
     }
-    let start = local_time(start, "start")?;
-    let end = local_time(end, "end")?;
+    let start = event_time(start, "start", all_day)?;
+    let end = event_time(end, "end", all_day)?;
     if end <= start {
+        if all_day {
+            return Err(ErrorData::invalid_params(
+                "the end of an all-day event is the day after its last day, so it must be later \
+                 than start",
+                None,
+            ));
+        }
         return Err(ErrorData::invalid_params("end must be after start", None));
     }
     if all_day && (start.time() != chrono::NaiveTime::MIN || end.time() != chrono::NaiveTime::MIN) {
@@ -1829,7 +1852,7 @@ fn new_event_fields(params: &CreateEventParams) -> Result<(Value, bool), ErrorDa
         fields["isAllDay"] = json!(true);
     }
     if let Some(recurrence) = &params.recurrence {
-        let start = local_time(&params.start, "start")?.date();
+        let start = event_time(&params.start, "start", all_day)?.date();
         fields["recurrence"] = recurrence_fields(recurrence, start)?;
     }
     if params.online_meeting == Some(true) {
@@ -1881,17 +1904,47 @@ fn new_event_fields(params: &CreateEventParams) -> Result<(Value, bool), ErrorDa
     Ok((fields, !attendees.is_empty()))
 }
 
-fn event_update_fields(params: &UpdateEventParams) -> Result<Value, ErrorData> {
-    let mut fields = match (&params.start, &params.end, &params.time_zone) {
-        (Some(start), Some(end), Some(time_zone)) => window(start, end, time_zone, false)?,
-        (None, None, None) => json!({}),
-        _ => {
-            return Err(ErrorData::invalid_params(
-                "start, end and time_zone change together: give all three or none",
-                None,
-            ));
-        }
+/// The new times. Without `end` the event keeps its length.
+fn moved_window(params: &UpdateEventParams, current: &Value) -> Result<Option<Value>, ErrorData> {
+    let (Some(start), Some(time_zone)) = (&params.start, &params.time_zone) else {
+        return Ok(None);
     };
+    let all_day = current.get("isAllDay").and_then(Value::as_bool) == Some(true);
+    let end = if let Some(end) = &params.end {
+        end.clone()
+    } else {
+        let stored = |name: &str| {
+            let at = current.get(name)?;
+            let time = at.get("dateTime")?.as_str()?;
+            Some((local_time(time, name).ok()?, at.get("timeZone")?.as_str()?))
+        };
+        let length = stored("start")
+            .zip(stored("end"))
+            .filter(|((_, from), (_, to))| from == to)
+            .map(|((from, _), (to, _))| to - from)
+            .ok_or_else(|| {
+                ErrorData::invalid_params(
+                    "the length of this event is unknown, so give its new end as well",
+                    None,
+                )
+            })?;
+        let end = event_time(start, "start", all_day)?
+            .checked_add_signed(length)
+            .ok_or_else(|| ErrorData::invalid_params("start is out of range", None))?;
+        end.format("%Y-%m-%dT%H:%M:%S").to_string()
+    };
+    window(start, &end, time_zone, all_day).map(Some)
+}
+
+fn event_update_fields(params: &UpdateEventParams) -> Result<Value, ErrorData> {
+    let moves = params.start.is_some();
+    if moves != params.time_zone.is_some() || (params.end.is_some() && !moves) {
+        return Err(ErrorData::invalid_params(
+            "a new time needs start and time_zone; without end the event keeps its length",
+            None,
+        ));
+    }
+    let mut fields = json!({});
     if let Some(subject) = &params.subject {
         require_nonempty(subject, "subject")?;
         fields["subject"] = json!(subject);
@@ -1907,10 +1960,10 @@ fn event_update_fields(params: &UpdateEventParams) -> Result<Value, ErrorData> {
     if let Some(location) = &params.location {
         fields["location"] = json!({ "displayName": location });
     }
-    if fields.as_object().is_none_or(Map::is_empty) {
+    if !moves && fields.as_object().is_none_or(Map::is_empty) {
         return Err(ErrorData::invalid_params(
-            "nothing to change: give at least one of subject, body, location, or start, end \
-             and time_zone",
+            "nothing to change: give at least one of subject, body, location, or start and \
+             time_zone",
             None,
         ));
     }
@@ -3241,6 +3294,51 @@ pub mod tests {
                 assert_eq!(graph.methods(), vec!["GET"], "{tool} wrote past its guard");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_moved_event_keeps_its_length_and_a_day_needs_no_time() {
+        let at = |time: &str| json!({"dateTime": time, "timeZone": "UTC"});
+        let mut stored = event("singleInstance", true, 0);
+        stored["start"] = at("2026-12-31T02:00:00.0000000");
+        stored["end"] = at("2026-12-31T02:45:00.0000000");
+        let mut day = stored.clone();
+        day["isAllDay"] = json!(true);
+        day["start"] = at("2026-12-31T00:00:00.0000000");
+        day["end"] = at("2027-01-02T00:00:00.0000000");
+        for (current, start, from, to) in [
+            (
+                &stored,
+                "2027-01-04T11:30",
+                "2027-01-04T11:30:00",
+                "2027-01-04T12:15:00",
+            ),
+            (
+                &day,
+                "2027-01-04",
+                "2027-01-04T00:00:00",
+                "2027-01-06T00:00:00",
+            ),
+        ] {
+            let (graph, session) =
+                as_lena(vec![(200, current.clone()), (200, current.clone())]).await;
+            let arguments =
+                json!({"event_id": "e1", "start": start, "time_zone": "Asia/Singapore"});
+            session.expect("update_event", arguments).await;
+            let sent = graph.seen()[1].json();
+            assert_eq!(
+                sent["start"],
+                json!({"dateTime": from, "timeZone": "Asia/Singapore"})
+            );
+            assert_eq!(
+                sent["end"],
+                json!({"dateTime": to, "timeZone": "Asia/Singapore"})
+            );
+        }
+        assert!(super::window("2027-01-04", "2027-01-05", "UTC", true).is_ok());
+        assert!(super::window("2027-01-04", "2027-01-05", "UTC", false).is_err());
+        let error = super::window("2027-01-04", "2027-01-04", "UTC", true).unwrap_err();
+        assert!(error.message.contains("day after"), "{error:?}");
     }
 
     #[tokio::test]

@@ -106,7 +106,7 @@ default and 340 KB with every family on, so switch on only what you need.
 | `find_meeting_times` | read | Suggest meeting times when the organiser (the signed-in user, or the principal for a configured delegate) and the named attendees are free, ranked by… |
 | `find_online_meeting` | read | Find the Teams online meeting behind a join link, such as the onlineMeeting joinUrl get_event returns, among the meetings the signed-in user organised or… |
 | `find_people` | read | Find people in the signed-in user's own relevant-people list (/me/people): colleagues and correspondents Microsoft ranks by how much this user works and… |
-| `flag_message` | write · additive | Set a message's follow-up flag: `flagged` (optionally with a start and due time in time_zone; a due time needs a start), `complete`, or `notFlagged` to… |
+| `flag_message` | write · additive | Set a message's follow-up flag: `flagged` (optionally with a start and due time in time_zone), `complete`, or `notFlagged` to… |
 | `follow_item` | write · additive | Follow a file for the signed-in user, adding it to their followed files (list_followed_items, and Office's Favorites). |
 | `forward_event` | write · additive · reaches others | Forward a meeting's invitation to 1 to 20 new recipients (bare email addresses), with an optional plain-text `comment`. |
 | `forward_message` | write · additive · reaches others | Forward one message in your own mailbox, as you, to the bare addresses in `to` (at most 100), with an optional text `comment` above it. |
