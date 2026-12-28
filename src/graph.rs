@@ -42,6 +42,11 @@ impl GraphError {
         self.status == Some(StatusCode::UNAUTHORIZED)
     }
 
+    /// No connection was made, so nothing was sent.
+    pub fn never_sent(&self) -> bool {
+        self.status.is_none() && self.message.starts_with(UNREACHABLE)
+    }
+
     pub fn is_forbidden(&self) -> bool {
         self.status == Some(StatusCode::FORBIDDEN)
     }
@@ -214,10 +219,13 @@ impl GraphClient {
                 bytes,
                 content_type,
                 ..
-            } => Ok(Bytes {
-                bytes,
-                content_type,
-            }),
+            } => {
+                refuse_web_page(content_type.as_deref())?;
+                Ok(Bytes {
+                    bytes,
+                    content_type,
+                })
+            }
             Body::Oversize { .. } => Err(GraphError {
                 status: None,
                 message: format!(
@@ -353,9 +361,18 @@ impl GraphClient {
             )
             .await?;
         Ok(match answer {
-            Body::Whole { bytes, .. } => TextBody::Text {
-                text: String::from_utf8_lossy(&bytes).into_owned(),
-            },
+            Body::Whole {
+                bytes,
+                content_type,
+                ..
+            } => {
+                if !accept.contains("html") {
+                    refuse_web_page(content_type.as_deref())?;
+                }
+                TextBody::Text {
+                    text: String::from_utf8_lossy(&bytes).into_owned(),
+                }
+            }
             Body::Oversize { bytes } => TextBody::Oversize { bytes },
         })
     }
@@ -405,15 +422,7 @@ impl GraphClient {
         if bytes.is_empty() {
             return Ok(Value::Null);
         }
-        if content_type.is_some_and(|kind| kind.to_ascii_lowercase().starts_with("text/html")) {
-            return Err(GraphError {
-                status: None,
-                message: "Microsoft 365 answered with a web page instead of data; a proxy may be \
-                          in the way, or the service is in maintenance"
-                    .to_owned(),
-                retry_after_secs: None,
-            });
-        }
+        refuse_web_page(content_type.as_deref())?;
         serde_json::from_slice(&bytes).map_err(|error| GraphError {
             status: Some(status),
             message: format!("invalid JSON response: {error}"),
@@ -733,8 +742,22 @@ pub enum TextBody {
     Oversize { bytes: u64 },
 }
 
-/// The body of a successful response, refusing more than `ceiling` bytes on
-/// the declared length before reading and on the bytes actually received.
+/// A web page where data was asked for comes from a proxy, not from Graph.
+fn refuse_web_page(content_type: Option<&str>) -> Result<(), GraphError> {
+    if content_type.is_none_or(|kind| !kind.to_ascii_lowercase().starts_with("text/html")) {
+        return Ok(());
+    }
+    Err(GraphError {
+        status: None,
+        message: "Microsoft 365 answered with a web page instead of data; a proxy may be in the \
+                  way, or the service is in maintenance"
+            .to_owned(),
+        retry_after_secs: None,
+    })
+}
+
+const UNREACHABLE: &str = "Microsoft 365 cannot be reached";
+
 /// Why there was no complete answer. **Never the URL**, which reqwest's
 /// `Display` appends: a download link carries SharePoint's `tempauth`
 /// credential in its query, and a Graph path names people.
@@ -744,8 +767,13 @@ fn no_answer(error: &reqwest::Error) -> String {
         while let Some(inner) = cause.and_then(std::error::Error::source) {
             cause = Some(inner);
         }
-        let cause = cause.map(|cause| format!(" ({cause})")).unwrap_or_default();
-        format!("Microsoft 365 cannot be reached{cause}; try again in a few minutes")
+        let cause = match cause.map(ToString::to_string) {
+            // The text of a certificate error lists host names.
+            Some(text) if text.contains("certificate") => " (its certificate is not valid)".into(),
+            Some(text) => format!(" ({text})"),
+            None => String::new(),
+        };
+        format!("{UNREACHABLE}{cause}; try again in a few minutes")
     } else if error.is_timeout() {
         "Microsoft 365 did not answer in time".to_owned()
     } else {
@@ -753,6 +781,8 @@ fn no_answer(error: &reqwest::Error) -> String {
     }
 }
 
+/// The body of a successful response, refusing more than `ceiling` bytes on
+/// the declared length before reading and on the bytes actually received.
 async fn read_capped(mut response: reqwest::Response, ceiling: u64) -> Result<Body, GraphError> {
     let status = response.status();
     let content_type = content_type(&response);
@@ -907,6 +937,13 @@ mod tests {
         drop(listener);
         let refused = no_answer(&get().await.unwrap_err());
         assert!(refused.contains("cannot be reached ("), "{refused}");
+        let error = |message| GraphError {
+            status: None,
+            message,
+            retry_after_secs: None,
+        };
+        assert!(error(refused.clone()).never_sent());
+        assert!(!error(slow.clone()).never_sent());
         assert!(!format!("{slow}{refused}").contains("secret"));
     }
 

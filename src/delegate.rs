@@ -1430,7 +1430,7 @@ pub fn draft_write_error(tool: &str, error: &GraphError, check: &str) -> ErrorDa
 /// A 5xx or no answer at all leaves a write's outcome unknown, and saying
 /// "failed" there invites the retry that sends a second mail.
 pub fn write_error(error: &GraphError, check: &str) -> ErrorData {
-    if error.status.is_none_or(|status| status.is_server_error()) {
+    if !error.never_sent() && error.status.is_none_or(|status| status.is_server_error()) {
         tracing::warn!(error = %error, "graph write outcome unknown");
         return ErrorData::internal_error(
             format!(
@@ -1447,7 +1447,7 @@ pub fn write_error(error: &GraphError, check: &str) -> ErrorData {
 /// The second half of a reply draft failed: the draft Graph created exists,
 /// with the quoted original and without the reply or the marker.
 fn half_written(error: &GraphError, draft_id: &str) -> ErrorData {
-    if error.status.is_none_or(|status| status.is_server_error()) {
+    if !error.never_sent() && error.status.is_none_or(|status| status.is_server_error()) {
         tracing::warn!(error = %error, "reply draft created, text write outcome unknown");
         return ErrorData::internal_error(
             format!(
