@@ -900,16 +900,17 @@ fn exponential_backoff(attempt: u32) -> Duration {
     Duration::from_millis(u64::from(2_u32.pow(attempt)) * 250).min(MAX_RETRY_DELAY)
 }
 
+/// The error code of Exchange for an id it cannot read, such as a folder name.
+pub const MALFORMED_ID: &str = "ErrorInvalidIdMalformed";
+
 pub fn safe_graph_message(raw: &str) -> String {
     let parsed = serde_json::from_str::<Value>(raw).ok();
-    parsed
-        .as_ref()
-        .and_then(|value| value.pointer("/error/message"))
-        .and_then(Value::as_str)
-        .unwrap_or("upstream request rejected")
-        .chars()
-        .take(400)
-        .collect()
+    let text = |pointer: &str| parsed.as_ref()?.pointer(pointer)?.as_str();
+    let message = text("/error/message").unwrap_or("upstream request rejected");
+    // Told apart from other refusals by its code only.
+    let code = text("/error/code").filter(|code| *code == MALFORMED_ID);
+    let named = code.map_or_else(|| message.to_owned(), |code| format!("{code}: {message}"));
+    named.chars().take(400).collect()
 }
 
 #[cfg(test)]
@@ -992,6 +993,12 @@ mod tests {
             "leaked an inner error: {reduced}"
         );
 
+        assert_eq!(
+            safe_graph_message(
+                r#"{"error":{"code":"ErrorInvalidIdMalformed","message":"Id is malformed."}}"#
+            ),
+            format!("{MALFORMED_ID}: Id is malformed.")
+        );
         assert_eq!(
             safe_graph_message("<html>gateway</html>"),
             "upstream request rejected"

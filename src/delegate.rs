@@ -1927,6 +1927,10 @@ fn new_event_fields(params: &CreateEventParams) -> Result<(Value, bool), ErrorDa
 }
 
 /// The new times. Without `end` the event keeps its length.
+const fn whole_days(length: chrono::TimeDelta) -> chrono::TimeDelta {
+    chrono::TimeDelta::days((length.num_hours() + 12).div_euclid(24))
+}
+
 fn moved_window(params: &UpdateEventParams, current: &Value) -> Result<Option<Value>, ErrorData> {
     let (Some(start), Some(time_zone)) = (&params.start, &params.time_zone) else {
         return Ok(None);
@@ -1944,6 +1948,8 @@ fn moved_window(params: &UpdateEventParams, current: &Value) -> Result<Option<Va
             .zip(stored("end"))
             .filter(|((_, from), (_, to))| from == to)
             .map(|((from, _), (to, _))| to - from)
+            // Midnight of another zone, across a clock change, is an hour off.
+            .map(|length| if all_day { whole_days(length) } else { length })
             .filter(|length| *length > chrono::TimeDelta::zero())
             .ok_or_else(|| {
                 ErrorData::invalid_params(

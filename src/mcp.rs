@@ -2808,7 +2808,7 @@ pub fn map_graph_error(error: &GraphError) -> ErrorData {
     }
     // Exchange answers a folder name in place of its id with 400.
     let malformed_id = error.status == Some(reqwest::StatusCode::BAD_REQUEST)
-        && error.message.contains("ErrorInvalidIdMalformed");
+        && error.message.starts_with(crate::graph::MALFORMED_ID);
     if error.status == Some(reqwest::StatusCode::NOT_FOUND) || malformed_id {
         return ErrorData::invalid_params(
             "Microsoft Graph resource not found: nothing has this id here. It may have been \

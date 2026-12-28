@@ -161,7 +161,10 @@ impl M365McpService {
                 }
             }
             let time = |name: &str| hours.get(name).and_then(Value::as_str);
-            if let (Some(start), Some(end)) = (time("startTime"), time("endTime"))
+            // A stored night shift stays while other fields change.
+            let given = params.working_hours_start.is_some() || params.working_hours_end.is_some();
+            if given
+                && let (Some(start), Some(end)) = (time("startTime"), time("endTime"))
                 && end <= start
             {
                 return Err(invalid(format!(

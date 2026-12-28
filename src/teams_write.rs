@@ -823,7 +823,7 @@ pub fn require_group_chat(tool: &str, chat: &Value) -> Result<(), ErrorData> {
         Some(other) => Err(refuse(
             tool,
             format!(
-                "this is a {other} chat; members are added and removed here only in a group chat"
+                "this is a {other} chat; only a group chat can be renamed or change its members here"
             ),
         )),
         None => Err(refuse(
@@ -1498,7 +1498,7 @@ mod tests {
                 })
                 .await;
                 let error = session.call(tool, arguments).await.unwrap_err();
-                assert!(error.contains("only in a group chat"), "{tool}: {error}");
+                assert!(error.contains("only a group chat can"), "{tool}: {error}");
                 assert!(graph.writes().is_empty(), "{tool}");
             }
         }
