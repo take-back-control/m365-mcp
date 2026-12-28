@@ -4,9 +4,21 @@ use std::time::{Duration, SystemTime};
 
 use reqwest::{Method, StatusCode, header};
 use serde_json::Value;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 const GRAPH_BASE: &str = "https://graph.microsoft.com/v1.0";
 const MAX_ATTEMPTS: u32 = 3;
+
+/// The largest JSON answer to a read. Anyone can send a mail of 30 MB, and
+/// four of those read at once needed more than 512 MB. An attachment of
+/// [`crate::mcp::MAX_ATTACHMENT_BYTES`] in base64 fits.
+const MAX_JSON_BYTES: u64 = 16 * 1024 * 1024;
+/// An answer that outgrows this waits until no other large one is being read
+/// and parsed.
+const LARGE_ANSWER_BYTES: usize = 1024 * 1024;
+static LARGE_ANSWER: Semaphore = Semaphore::const_new(1);
+/// How long an answer may keep others waiting while nothing arrives.
+const STALLED: Duration = Duration::from_secs(1);
 /// The ceiling on a delay this client *chooses* — the exponential backoff
 /// between attempts. It is not a ceiling on a delay Graph **asks** for; see
 /// [`RETRY_BUDGET`].
@@ -292,7 +304,7 @@ impl GraphClient {
     ) -> Result<Value, GraphError> {
         self.json_exchange(
             token,
-            &Exchange {
+            Exchange {
                 method,
                 path,
                 body,
@@ -317,7 +329,7 @@ impl GraphClient {
     ) -> Result<Value, GraphError> {
         self.json_exchange(
             token,
-            &Exchange {
+            Exchange {
                 method: Method::GET,
                 path,
                 body: None,
@@ -388,7 +400,7 @@ impl GraphClient {
     ) -> Result<Value, GraphError> {
         self.json_exchange(
             token,
-            &Exchange {
+            Exchange {
                 method,
                 path,
                 body,
@@ -404,26 +416,48 @@ impl GraphClient {
     }
 
     /// One exchange whose answer is JSON, or nothing.
-    async fn json_exchange(&self, token: &str, call: &Exchange<'_>) -> Result<Value, GraphError> {
-        let answer = self.exchange(token, call).await?;
-        let Body::Whole {
-            bytes,
-            status,
-            content_type,
-        } = answer
-        else {
-            // Unreachable without a ceiling; said rather than assumed.
-            return Err(GraphError {
-                status: None,
-                message: "response exceeded a ceiling no JSON request sets".to_owned(),
-                retry_after_secs: None,
-            });
+    ///
+    /// Only a read has a ceiling: a write whose answer is too large has
+    /// happened all the same.
+    #[expect(
+        clippy::significant_drop_in_scrutinee,
+        reason = "a large answer keeps its slot until it is parsed"
+    )]
+    async fn json_exchange(
+        &self,
+        token: &str,
+        mut call: Exchange<'_>,
+    ) -> Result<Value, GraphError> {
+        if call.max_attempts > 1 {
+            call.max_bytes = Some(MAX_JSON_BYTES);
+        }
+        let (bytes, status, content_type, slot) = match self.exchange(token, &call).await? {
+            Body::Whole {
+                bytes,
+                status,
+                content_type,
+                slot,
+            } => (bytes, status, content_type, slot),
+            Body::Oversize { .. } => {
+                return Err(GraphError {
+                    status: None,
+                    message: format!(
+                        "the answer is larger than {} MB and was not read; ask for less at once, \
+                         or open the item in Microsoft 365",
+                        MAX_JSON_BYTES / 1024 / 1024
+                    ),
+                    retry_after_secs: None,
+                });
+            }
         };
         if bytes.is_empty() {
             return Ok(Value::Null);
         }
         refuse_web_page(content_type.as_deref())?;
-        serde_json::from_slice(&bytes).map_err(|error| GraphError {
+        let parsed = serde_json::from_slice(&bytes);
+        drop(bytes);
+        drop(slot);
+        parsed.map_err(|error| GraphError {
             status: Some(status),
             message: format!("invalid JSON response: {error}"),
             retry_after_secs: None,
@@ -693,7 +727,7 @@ struct Exchange<'a> {
     consistency_eventual: bool,
     max_attempts: u32,
     accept: &'a str,
-    /// `None` reads the whole body, as every JSON call always has.
+    /// `None` reads the whole body; a JSON read gets [`MAX_JSON_BYTES`].
     max_bytes: Option<u64>,
     /// A body that is not JSON (an upload, a `OneNote` page), sent instead
     /// of `body` when present.
@@ -716,6 +750,8 @@ enum Body {
         status: StatusCode,
         content_type: Option<String>,
         bytes: Vec<u8>,
+        /// Held by a large answer until it is dealt with.
+        slot: Option<SemaphorePermit<'static>>,
     },
     /// Larger than the ceiling the caller set: `bytes` is the declared
     /// length, or what had arrived when the ceiling was passed. Nothing past
@@ -782,7 +818,8 @@ fn no_answer(error: &reqwest::Error) -> String {
 }
 
 /// The body of a successful response, refusing more than `ceiling` bytes on
-/// the declared length before reading and on the bytes actually received.
+/// the declared length before reading and on the bytes actually received. A
+/// large one waits for [`LARGE_ANSWER`]; while nothing arrives, others may go.
 async fn read_capped(mut response: reqwest::Response, ceiling: u64) -> Result<Body, GraphError> {
     let status = response.status();
     let content_type = content_type(&response);
@@ -790,14 +827,29 @@ async fn read_capped(mut response: reqwest::Response, ceiling: u64) -> Result<Bo
         return Ok(Body::Oversize { bytes: length });
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| GraphError {
-        status: None,
-        message: no_answer(&error),
-        retry_after_secs: None,
-    })? {
+    let mut slot = None;
+    loop {
+        let chunk = if let Ok(chunk) = tokio::time::timeout(STALLED, response.chunk()).await {
+            chunk
+        } else {
+            slot = None;
+            response.chunk().await
+        };
+        let Some(chunk) = chunk.map_err(|error| GraphError {
+            status: None,
+            message: no_answer(&error),
+            retry_after_secs: None,
+        })?
+        else {
+            break;
+        };
         let received = u64::try_from(bytes.len() + chunk.len()).unwrap_or(u64::MAX);
         if received > ceiling {
             return Ok(Body::Oversize { bytes: received });
+        }
+        if slot.is_none() && bytes.len() + chunk.len() > LARGE_ANSWER_BYTES {
+            // Fails only once the semaphore is closed, which nobody does.
+            slot = LARGE_ANSWER.acquire().await.ok();
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -805,6 +857,7 @@ async fn read_capped(mut response: reqwest::Response, ceiling: u64) -> Result<Bo
         status,
         content_type,
         bytes,
+        slot,
     })
 }
 
@@ -1044,6 +1097,24 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
         (format!("http://{addr}/v1.0"), calls)
+    }
+
+    /// A write whose answer is too large has happened, so it must not read as
+    /// a failure.
+    #[tokio::test]
+    async fn an_oversized_answer_is_refused_for_a_read_only() {
+        let body = serde_json::json!({ "text": "x".repeat(17 * 1024 * 1024) }).to_string();
+        let app = axum::Router::new().fallback(move || std::future::ready(body.clone()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/v1.0", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let client = GraphClient::with_base_url(base);
+        let error = client.get("t", "/me").await.unwrap_err();
+        assert!(error.message.contains("larger than 16 MB"), "{error:?}");
+        let write = client.write_once("t", Method::POST, "/me", None);
+        assert!(write.await.unwrap()["text"].is_string());
     }
 
     #[tokio::test]

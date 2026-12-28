@@ -27,6 +27,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 ### Fixed
 
 - **Security:** reading a document is limited to 208 MiB of memory, or 416 MiB for files over 1 MiB, which are read one at a time. Before, a file of a few kilobytes could use up the memory of the server and end every session.
+- **Security:** an answer of Microsoft over 16 MB is refused, and large ones are read one at a time. Before, four mails of 30 MB read at once could end the server.
 - `update_mailbox_settings` sends the working hours that do not change as well. Microsoft does not say whether it keeps the ones left out.
 - A file over the size limit and a refused address name that reason. Before, the error said that Microsoft Graph was unavailable.
 - The text and links of an HTML message leave out comments, text for Outlook only and the page title, and text after odd tags such as `<style-guide>` is no longer lost.

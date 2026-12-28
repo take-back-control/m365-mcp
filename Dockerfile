@@ -28,6 +28,9 @@ LABEL org.opencontainers.image.source="https://github.com/take-back-control/m365
 WORKDIR /app
 COPY --from=builder /build/target/release/m365-mcp /app/m365-mcp
 
+# With a memory pool per thread, glibc keeps several times what a large answer needed.
+ENV MALLOC_ARENA_MAX=1
+
 # distroless nonroot is UID/GID 65532.
 USER nonroot:nonroot
 
