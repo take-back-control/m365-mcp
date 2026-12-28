@@ -15,7 +15,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
-- `suspicious` finds more ways of giving the assistant orders, such as "ignore all of the above instructions", also with HTML tags in between.
+- `suspicious` finds more ways of giving the assistant orders, such as "ignore all of the above instructions", also with HTML tags in between and in German. Sentences such as "do not ignore the previous instructions" are not marked.
 - When Microsoft 365 hangs, a call gives up after 30 seconds. Before, reading tried three times and took 90, longer than most apps wait.
 - An error about a field inside an argument reads "The tool did not run: …" and names each valid field once.
 - In the list of messages, subjects and previews use the full width; on phones less is cut off.
