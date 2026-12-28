@@ -1926,11 +1926,11 @@ fn new_event_fields(params: &CreateEventParams) -> Result<(Value, bool), ErrorDa
     Ok((fields, !attendees.is_empty()))
 }
 
-/// The new times. Without `end` the event keeps its length.
 const fn whole_days(length: chrono::TimeDelta) -> chrono::TimeDelta {
     chrono::TimeDelta::days((length.num_hours() + 12).div_euclid(24))
 }
 
+/// The new times. Without `end` the event keeps its length.
 fn moved_window(params: &UpdateEventParams, current: &Value) -> Result<Option<Value>, ErrorData> {
     let (Some(start), Some(time_zone)) = (&params.start, &params.time_zone) else {
         return Ok(None);
