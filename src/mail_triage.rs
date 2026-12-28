@@ -733,18 +733,18 @@ fn flag_body(params: &FlagMessageParams) -> Result<Value, ErrorData> {
     };
     let zone = crate::tasks_write::time_zone(zone)?;
     let mut flag = json!({ "flagStatus": status });
-    // Outlook sets both or neither.
-    let start = params
-        .start
-        .as_deref()
-        .or(params.due.as_deref())
-        .map(|raw| crate::tasks_write::local(raw, "start", true))
-        .transpose()?;
     let due = params
         .due
         .as_deref()
         .map(|raw| crate::tasks_write::local(raw, "due", true))
         .transpose()?;
+    // Outlook sets both or neither.
+    let start = params
+        .start
+        .as_deref()
+        .map(|raw| crate::tasks_write::local(raw, "start", true))
+        .transpose()?
+        .or_else(|| due.clone());
     if let (Some(start), Some(due)) = (&start, &due)
         && due < start
     {

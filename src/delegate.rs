@@ -303,7 +303,8 @@ pub struct UpdateEventParams {
     /// `text` (the default) or `html`.
     pub body_type: Option<String>,
     pub location: Option<String>,
-    /// New local start; needs `time_zone` too.
+    /// New local start; needs `time_zone` too. For an all-day event a day,
+    /// `2026-10-06`.
     pub start: Option<String>,
     /// New local end; goes with `start`. Omit it to keep the length.
     pub end: Option<String>,
@@ -829,7 +830,11 @@ impl M365McpService {
         require_nonempty(&params.event_id, "event_id")?;
         let mut fields = event_update_fields(&params)?;
         let path = event_path(&acting, &params.event_id);
-        let current = self.guard_read(&ctx, &path).await?;
+        // The length on the clock of that zone: a night shift from 22:00 to
+        // 06:00 stays one when the clocks change.
+        let zone = params.time_zone.as_deref();
+        zone.map_or(Ok(()), check_zone)?;
+        let current = self.guard_read_in(&ctx, &path, zone).await?;
         let notifies = require_organised_target(
             &current,
             "update_event",
@@ -1311,13 +1316,24 @@ impl M365McpService {
         ctx: &RequestContext<RoleServer>,
         path: &str,
     ) -> Result<Value, ErrorData> {
+        self.guard_read_in(ctx, path, None).await
+    }
+
+    /// The event with its times in `zone`, or in UTC.
+    async fn guard_read_in(
+        &self,
+        ctx: &RequestContext<RoleServer>,
+        path: &str,
+        zone: Option<&str>,
+    ) -> Result<Value, ErrorData> {
         let token = token_from_ctx(ctx)?;
         let path = format!(
             "{path}{}",
             query(&[("$select", SELECT_EVENT_GUARD.to_owned())])
         );
+        let zone = zone.map(|zone| ("Prefer", format!("outlook.timezone=\"{zone}\"")));
         self.graph
-            .get(&token.0, &path)
+            .get_with(&token.0, &path, zone.as_slice())
             .await
             .map_err(|error| map_graph_error(&error))
     }
@@ -1730,7 +1746,8 @@ fn event_time(raw: &str, field: &str, all_day: bool) -> Result<chrono::NaiveDate
     )
 }
 
-fn window(start: &str, end: &str, time_zone: &str, all_day: bool) -> Result<Value, ErrorData> {
+/// The name goes into a header, so its characters are checked.
+fn check_zone(time_zone: &str) -> Result<(), ErrorData> {
     let valid_zone = !time_zone.trim().is_empty()
         && time_zone.len() <= 100
         && time_zone
@@ -1742,6 +1759,11 @@ fn window(start: &str, end: &str, time_zone: &str, all_day: bool) -> Result<Valu
             None,
         ));
     }
+    Ok(())
+}
+
+fn window(start: &str, end: &str, time_zone: &str, all_day: bool) -> Result<Value, ErrorData> {
+    check_zone(time_zone)?;
     let start = event_time(start, "start", all_day)?;
     let end = event_time(end, "end", all_day)?;
     if end <= start {
@@ -1922,9 +1944,10 @@ fn moved_window(params: &UpdateEventParams, current: &Value) -> Result<Option<Va
             .zip(stored("end"))
             .filter(|((_, from), (_, to))| from == to)
             .map(|((from, _), (to, _))| to - from)
+            .filter(|length| *length > chrono::TimeDelta::zero())
             .ok_or_else(|| {
                 ErrorData::invalid_params(
-                    "the length of this event is unknown, so give its new end as well",
+                    "this event has no length to keep, so give its new end as well",
                     None,
                 )
             })?;
@@ -3325,6 +3348,14 @@ pub mod tests {
             let arguments =
                 json!({"event_id": "e1", "start": start, "time_zone": "Asia/Singapore"});
             session.expect("update_event", arguments).await;
+            let read = graph.seen()[0]
+                .header("prefer")
+                .unwrap_or_default()
+                .to_owned();
+            assert!(
+                read.contains("outlook.timezone=\"Asia/Singapore\""),
+                "{read}"
+            );
             let sent = graph.seen()[1].json();
             assert_eq!(
                 sent["start"],
