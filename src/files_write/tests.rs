@@ -716,6 +716,23 @@ async fn a_range_comes_back_as_wrapped_lines_and_numbers() {
     assert_eq!(cells.matches("<email:").count(), 1, "{cells}");
     assert_eq!(out["suspicious"], json!(true));
     assert_eq!(out["numericValues"], json!([[null, null], [null, 1200]]));
+    let padded = json!({
+        "text": [["a", ""], ["", ""], ["", "1"], ["", ""], ["", ""]],
+        "values": [["a", ""], ["", ""], ["", 1], ["", ""], ["", ""]],
+        "rowCount": 5
+    });
+    let trimmed = super::workbook::range_response("A1:B5", &padded);
+    assert_eq!(
+        trimmed["numericValues"],
+        json!([[null, null], [null, null], [null, 1]])
+    );
+    assert!(
+        trimmed["cells"]
+            .as_str()
+            .unwrap()
+            .contains(">a\t\n\t\n\t1\n<"),
+        "{trimmed}"
+    );
     assert_eq!(out["address"], json!("A1:B2"));
 }
 
