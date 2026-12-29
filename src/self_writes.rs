@@ -181,7 +181,7 @@ pub struct CreateFolderParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenameFolderParams {
-    /// From `list_mail_folders`. Well-known folders are refused.
+    /// From `list_mail_folders`. Well-known names are refused; for an id, Exchange decides.
     pub folder_id: String,
     pub name: String,
 }
@@ -189,7 +189,7 @@ pub struct RenameFolderParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MoveFolderParams {
-    /// From `list_mail_folders`. Well-known folders are refused.
+    /// From `list_mail_folders`. Well-known names are refused; for an id, Exchange decides.
     pub folder_id: String,
     /// A well-known folder name or a folder id.
     pub destination: String,
@@ -198,7 +198,7 @@ pub struct MoveFolderParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteFolderParams {
-    /// From `list_mail_folders`. Well-known folders are refused.
+    /// From `list_mail_folders`. Well-known names are refused; for an id, Exchange decides.
     pub folder_id: String,
     /// Must be true when the folder holds messages or subfolders.
     pub delete_contents: Option<bool>,
@@ -435,8 +435,8 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "Rename one of your own mail folders. Well-known folders (inbox, drafts, sentitems, \
-            …) are refused.",
+        description = "Rename one of your own mail folders. Well-known names (inbox, drafts, sentitems, …) \
+            are refused; for an id, Exchange decides.",
         annotations(
             title = "Rename mail folder",
             read_only_hint = false,
@@ -646,8 +646,12 @@ impl M365McpService {
             "action": action,
             "messageId": params.message_id,
         });
-        let own = crate::delegate::caller_username(ctx);
-        answered(&mut sent, &original, own.as_deref(), action == "replyAll");
+        // The sign-in name need not be the address of the mailbox.
+        let me = self.get(ctx, "/me?$select=mail").await.ok();
+        let mail = me.as_ref().and_then(|me| me["mail"].as_str());
+        let name = crate::delegate::caller_username(ctx);
+        let own: Vec<&str> = mail.into_iter().chain(name.as_deref()).collect();
+        answered(&mut sent, &original, &own, action == "replyAll");
         structured(sent)
     }
 }
@@ -658,14 +662,12 @@ const ANSWERED_FIELDS: &str = "from,replyTo,toRecipients,ccRecipients";
 /// Adds who the reply went to: `replyTo` when the message names one, else its
 /// sender; a reply to all also its other recipients. An answer to a message of
 /// one's own is left out, because Graph does not document who gets it.
-fn answered(sent: &mut Value, original: &Value, own: Option<&str>, all: bool) {
+fn answered(sent: &mut Value, original: &Value, own: &[&str], all: bool) {
     let is_own = |recipient: &Value| {
         let address = recipient.pointer("/emailAddress/address");
-        own.is_some_and(|own| {
-            address
-                .and_then(Value::as_str)
-                .is_some_and(|address| address.eq_ignore_ascii_case(own))
-        })
+        address
+            .and_then(Value::as_str)
+            .is_some_and(|address| own.iter().any(|own| address.eq_ignore_ascii_case(own)))
     };
     if original.get("from").is_none_or(is_own) {
         return;

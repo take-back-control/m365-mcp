@@ -1,8 +1,16 @@
 /** The text without the marker that tells the model it comes from outside. */
 const bare = (text) => /^<email:(\w+) trust="external">([\s\S]*)<\/email:\1>$/.exec(text || "")?.[2] ?? text ?? "";
 const person = (text) => { const m = /^(<email:name trust="external">[\s\S]*<\/email:name>)( <[^<>]*>)?$/.exec(text || ""); return m ? bare(m[1]) + (m[2] || "") : text || ""; };
-/** Graph gives a time and, apart from it, a zone. Another zone than UTC cannot be placed. */
-const time365 = (value, allDay) => { const text = value?.dateTime || ""; return allDay ? text.slice(0, 10) : /^(UTC|Etc\/(UTC|GMT))$/i.test(value?.timeZone || "") ? text.replace(/(\.\d{3})\d*$/, "$1") + "Z" : text; };
+/** The moment at which clocks in the zone show this time; the text itself for a zone the browser does not know. */
+function zoned(text, timeZone) {
+  try {
+    const wall = Date.parse(text.slice(0, 19) + "Z"), format = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "medium" });
+    const ahead = (at) => Date.parse(format.format(at).replace(" ", "T") + "Z") - at;
+    return new Date(wall - ahead(wall - ahead(wall))).toISOString();
+  } catch { return text; }
+}
+/** Graph gives a time and, apart from it, a zone. */
+const time365 = (value, allDay) => { const text = value?.dateTime || ""; return allDay ? text.slice(0, 10) : /^(UTC|Etc\/(UTC|GMT))$/i.test(value?.timeZone || "") ? text.replace(/(\.\d{3})\d*$/, "$1") + "Z" : value?.timeZone ? zoned(text, value.timeZone) : text; };
 const event365 = (e) => ({
   summary: bare(e.subject), start: time365(e.start, e.isAllDay), end: time365(e.end, e.isAllDay), all_day: e.isAllDay, location: bare(e.location), organizer: person(e.organizer), suspicious: e.suspicious,
   // Two people can have one name, so the answer goes behind it here.

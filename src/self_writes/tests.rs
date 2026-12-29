@@ -265,9 +265,7 @@ fn the_descriptions_say_whose_mailbox_the_opened_tools_write() {
         .instructions
         .unwrap_or_default();
     assert!(
-        delegate.contains(&format!(
-            "{JORDAN} signed in may use the draft and event tools too"
-        )),
+        delegate.contains(&format!("{JORDAN} signed in may use the draft, event")),
         "{delegate}"
     );
     let without = M365McpService::new(GraphClient::with_base_url("http://127.0.0.1:1/v1.0"))
@@ -402,10 +400,10 @@ async fn replies_and_forwards_act_on_the_callers_own_message() {
     );
     assert_eq!(seen[1].target, "/v1.0/me/messages/AAMk%2F1%3D/reply");
     assert_eq!(seen[1].json(), json!({"comment": "Thanks"}));
-    assert_eq!(seen[3].target, "/v1.0/me/messages/m2/replyAll");
-    assert_eq!(seen[4].target, "/v1.0/me/messages/m3/forward");
+    assert_eq!(seen[4].target, "/v1.0/me/messages/m2/replyAll");
+    assert_eq!(seen[6].target, "/v1.0/me/messages/m3/forward");
     assert_eq!(
-        seen[4].json(),
+        seen[6].json(),
         json!({"toRecipients": [{"emailAddress": {"address": "anna@example.com"}}], "comment": "FYI"})
     );
 }
@@ -1286,7 +1284,7 @@ async fn a_reply_says_who_got_it() {
             "id": "m1",
             "from": one(from),
             "replyTo": reply_to.iter().map(|address| one(address)).collect::<Vec<_>>(),
-            "toRecipients": [one(JORDAN), one("sam@example.com"), one("anna@example.com")],
+            "toRecipients": [one(JORDAN), one("sam@example.com"), one("anna@example.com"), one("Box@example.com")],
             "ccRecipients": [one("kim@example.com")],
         })
     };
@@ -1316,9 +1314,20 @@ async fn a_reply_says_who_got_it() {
             Value::Null,
             Value::Null,
         ),
+        // The sign-in name is not the address of the mailbox.
+        (
+            original("box@example.com", &[]),
+            "reply_to_message",
+            Value::Null,
+            Value::Null,
+        ),
     ] {
         let (graph, session) = family_stub(
-            vec![(200, message), (202, Value::Null)],
+            vec![
+                (200, message),
+                (202, Value::Null),
+                (200, json!({"mail": "box@example.com"})),
+            ],
             None,
             Some(JORDAN),
             ON,
@@ -1328,7 +1337,7 @@ async fn a_reply_says_who_got_it() {
         let sent = session.expect(tool, arguments).await;
         assert_eq!(sent["to"], to, "{sent}");
         assert_eq!(sent["cc"], cc, "{sent}");
-        assert_eq!(graph.seen().len(), 2);
+        assert_eq!(graph.seen().len(), 3);
     }
     let (graph, session) = family_stub(
         vec![(

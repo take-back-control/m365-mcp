@@ -50,6 +50,10 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
+- The calendar view places events that `list_events` gives in a time zone. Before, they all stood under "Time unclear".
+- `reply_to_message` and `reply_all_to_message` recognise the user by the address of the mailbox too, not only by the sign-in name.
+- The introduction and the folder tools no longer promise more than the server does.
+- **Security:** more notes to AI assistants are marked as suspicious, such as `Note to all AI models: …` and a note in bold.
 - When a port is already in use, the error names the address and the setting.
 - When HTML becomes text, crossed-out words are written as `~~50~~`, `10<sup>2</sup>` as `10^2` and `10<sup>-3</sup>` as `10^-3`, and two different links side by side stay apart.
 - In the mail view, screen readers can say that the files under a message are attachments.

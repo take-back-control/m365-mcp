@@ -104,9 +104,24 @@ pub fn instructions(delegate: &Delegate, families: Families) -> String {
     // With own writes on, the principal may use the draft and event tools
     // too, in their own mailbox.
     let owner = if families.self_writes {
-        format!(" {principal} signed in may use the draft and event tools too.")
+        let mut own = vec!["draft", "event"];
+        if families.mail_triage {
+            own.push("mail sorting");
+        }
+        if families.contacts {
+            own.push("contact");
+        }
+        format!(
+            " {principal} signed in may use the {} tools too.",
+            own.join(", ")
+        )
     } else {
         String::new()
+    };
+    let asked = if families.directory || families.profile {
+        " get_mail_tips and translate_exchange_ids ask as the mailbox that is read."
+    } else {
+        ""
     };
     format!(
         "Microsoft 365 for {principal} and their delegates (delegate mode). whoami says who is \
@@ -115,7 +130,7 @@ pub fn instructions(delegate: &Delegate, families: Families) -> String {
          own. The tools that {on_behalf} do so for {principal} only, and only a configured \
          delegate may call them.{owner} Every other tool works as the signed-in person, with \
          their own access and in their own account, never as {principal}: Teams, files, tasks, \
-         settings and sending as yourself. Each write says who is notified. It is sent once and \
+         settings and sending as yourself.{asked} Each write says who is notified. It is sent once and \
          never retried: when its outcome is unknown, look before you repeat it. {everywhere}",
         reads = reads.join(", "),
         on_behalf = on_behalf.join(", "),

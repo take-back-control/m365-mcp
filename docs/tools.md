@@ -119,7 +119,7 @@ changes their own settings, never the principal's.
 
 | Tool | Graph call | Notes |
 |---|---|---|
-| `get_mailbox_settings` | `GET /me/mailboxSettings` | automatic replies with `sendingNow` (null when the window is not in UTC), working hours, time zone, language, formats, delegate meeting delivery, user purpose; reply texts wrapped |
+| `get_mailbox_settings` | `GET /me/mailboxSettings` | automatic replies with `sendingNow` (null when the window is in another zone than UTC and starts or ends within 14 hours), working hours, time zone, language, formats, delegate meeting delivery, user purpose; reply texts wrapped |
 | `set_automatic_replies` | `PATCH /me/mailboxSettings` | write, **open-world**: once on, replies go to whoever writes. `status` disabled/alwaysEnabled/scheduled; scheduled needs `start`, `end` (local, no offset) and `time_zone`; texts are plain text, escaped into HTML here; `external_audience` none/contactsOnly/all; `note` when an older text is now in use |
 | `update_mailbox_settings` | `PATCH /me/mailboxSettings` | write; working days/hours/zone, mailbox time zone, locale, date and time formats, `delegate_meeting_messages` |
 
