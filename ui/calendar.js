@@ -1,8 +1,35 @@
 /** The text without the marker that tells the model it comes from outside. */
 const bare = (text) => /^<email:(\w+) trust="external">([\s\S]*)<\/email:\1>$/.exec(text || "")?.[2] ?? text ?? "";
 const person = (text) => { const m = /^(<email:name trust="external">[\s\S]*<\/email:name>)( <[^<>]*>)?$/.exec(text || ""); return m ? bare(m[1]) + (m[2] || "") : text || ""; };
+/** Windows zone names, without "Standard Time", with the IANA zone that Unicode CLDR gives for each. The browser knows only the latter. */
+const WINDOWS = new Map([
+  "Afghanistan=Asia/Kabul;Alaskan=America/Anchorage;Alberta=America/Edmonton;Aleutian=America/Adak;Altai=Asia/Barnaul;Arab=Asia/Riyadh;Arabian=Asia/Dubai;Arabic=Asia/Baghdad",
+  "Argentina=America/Buenos_Aires;Astrakhan=Europe/Astrakhan;Atlantic=America/Halifax;AUS Central=Australia/Darwin;Aus Central W.=Australia/Eucla;AUS Eastern=Australia/Sydney",
+  "Azerbaijan=Asia/Baku;Azores=Atlantic/Azores;Bahia=America/Bahia;Bangladesh=Asia/Dhaka;Belarus=Europe/Minsk;Bougainville=Pacific/Bougainville",
+  "British Columbia=America/Vancouver;Canada Central=America/Regina;Cape Verde=Atlantic/Cape_Verde;Caucasus=Asia/Yerevan;Cen. Australia=Australia/Adelaide",
+  "Central America=America/Guatemala;Central Asia=Asia/Bishkek;Central Brazilian=America/Cuiaba;Central Europe=Europe/Budapest;Central European=Europe/Warsaw",
+  "Central Pacific=Pacific/Guadalcanal;Central=America/Chicago;Central Standard Time (Mexico)=America/Mexico_City;Chatham Islands=Pacific/Chatham;China=Asia/Shanghai",
+  "Cuba=America/Havana;Dateline=Etc/GMT+12;E. Africa=Africa/Nairobi;E. Australia=Australia/Brisbane;E. Europe=Europe/Chisinau;E. South America=America/Sao_Paulo",
+  "Easter Island=Pacific/Easter;Eastern=America/New_York;Eastern Standard Time (Mexico)=America/Cancun;Egypt=Africa/Cairo;Ekaterinburg=Asia/Yekaterinburg;Fiji=Pacific/Fiji",
+  "FLE=Europe/Kiev;Georgian=Asia/Tbilisi;GMT=Europe/London;Greenland=America/Godthab;Greenwich=Atlantic/Reykjavik;GTB=Europe/Bucharest;Haiti=America/Port-au-Prince",
+  "Hawaiian=Pacific/Honolulu;India=Asia/Calcutta;Iran=Asia/Tehran;Israel=Asia/Jerusalem;Jordan=Asia/Amman;Kaliningrad=Europe/Kaliningrad;Korea=Asia/Seoul;Libya=Africa/Tripoli",
+  "Line Islands=Pacific/Kiritimati;Lord Howe=Australia/Lord_Howe;Magadan=Asia/Magadan;Magallanes=America/Punta_Arenas;Manitoba=America/Winnipeg;Marquesas=Pacific/Marquesas",
+  "Mauritius=Indian/Mauritius;Middle East=Asia/Beirut;Montevideo=America/Montevideo;Morocco=Africa/Casablanca;Mountain=America/Denver",
+  "Mountain Standard Time (Mexico)=America/Mazatlan;Myanmar=Asia/Rangoon;N. Central Asia=Asia/Novosibirsk;Namibia=Africa/Windhoek;Nepal=Asia/Katmandu",
+  "New Zealand=Pacific/Auckland;Newfoundland=America/St_Johns;Norfolk=Pacific/Norfolk;North Asia East=Asia/Irkutsk;North Asia=Asia/Krasnoyarsk;North Korea=Asia/Pyongyang",
+  "Omsk=Asia/Omsk;Pacific SA=America/Santiago;Pacific=America/Los_Angeles;Pacific Standard Time (Mexico)=America/Tijuana;Pakistan=Asia/Karachi;Paraguay=America/Asuncion",
+  "Qyzylorda=Asia/Qyzylorda;Romance=Europe/Paris;Russia Time Zone 10=Asia/Srednekolymsk;Russia Time Zone 11=Asia/Kamchatka;Russia Time Zone 3=Europe/Samara",
+  "Russian=Europe/Moscow;SA Eastern=America/Cayenne;SA Pacific=America/Bogota;SA Western=America/La_Paz;Saint Pierre=America/Miquelon;Sakhalin=Asia/Sakhalin",
+  "Samoa=Pacific/Apia;Sao Tome=Africa/Sao_Tome;Saratov=Europe/Saratov;SE Asia=Asia/Bangkok;Singapore=Asia/Singapore;South Africa=Africa/Johannesburg;South Sudan=Africa/Juba",
+  "Sri Lanka=Asia/Colombo;Sudan=Africa/Khartoum;Syria=Asia/Damascus;Taipei=Asia/Taipei;Tasmania=Australia/Hobart;Tocantins=America/Araguaina;Tokyo=Asia/Tokyo;Tomsk=Asia/Tomsk",
+  "Tonga=Pacific/Tongatapu;Transbaikal=Asia/Chita;Turkey=Europe/Istanbul;Turks And Caicos=America/Grand_Turk;Ulaanbaatar=Asia/Ulaanbaatar;US Eastern=America/Indianapolis",
+  "US Mountain=America/Phoenix;UTC=Etc/UTC;UTC+12=Etc/GMT-12;UTC+13=Etc/GMT-13;UTC-02=Etc/GMT+2;UTC-08=Etc/GMT+8;UTC-09=Etc/GMT+9;UTC-11=Etc/GMT+11;Venezuela=America/Caracas",
+  "Vladivostok=Asia/Vladivostok;Volgograd=Europe/Volgograd;W. Australia=Australia/Perth;W. Central Africa=Africa/Lagos;W. Europe=Europe/Berlin;W. Mongolia=Asia/Hovd",
+  "West Asia=Asia/Tashkent;West Bank=Asia/Hebron;West Pacific=Pacific/Port_Moresby;Yakutsk=Asia/Yakutsk;Yukon=America/Whitehorse",
+].join(";").split(";").map((pair) => pair.split("=")).map(([name, iana]) => [name.toLowerCase(), iana]));
+const iana = (name) => WINDOWS.get(name.trim().toLowerCase().replace(/ standard time$/, "")) || name;
 /** Graph gives a time and, apart from it, a zone. */
-const time365 = (value, allDay) => { const text = value?.dateTime || ""; return allDay ? text.slice(0, 10) : /^(UTC|Etc\/(UTC|GMT))$/i.test(value?.timeZone || "") ? text.replace(/(\.\d{3})\d*$/, "$1") + "Z" : value?.timeZone ? zoned(text, value.timeZone) : text; };
+const time365 = (value, allDay) => { const text = value?.dateTime || ""; return allDay ? text.slice(0, 10) : /^(UTC|Etc\/(UTC|GMT))$/i.test(value?.timeZone || "") ? text.replace(/(\.\d{3})\d*$/, "$1") + "Z" : value?.timeZone ? zoned(text, iana(value.timeZone)) : text; };
 const event365 = (e) => ({
   summary: bare(e.subject), start: time365(e.start, e.isAllDay), end: time365(e.end, e.isAllDay), all_day: e.isAllDay, location: bare(e.location), organizer: person(e.organizer), suspicious: e.suspicious,
   // Two people can have one name, so the answer goes behind it here.
@@ -37,16 +64,17 @@ function zoned(text, timeZone) {
   try {
     const wall = Date.parse(text.slice(0, 19) + "Z"), format = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "medium" });
     const ahead = (at) => Date.parse(format.format(at).replace(" ", "T") + "Z") - at;
-    const at = wall - ahead(wall - ahead(wall));
-    // Where clocks jump over this time, the first one after it.
-    return new Date(at + Math.max(0, wall - at - ahead(at))).toISOString();
+    // The clocks may change on this day: the first of two equal times, and the first time after a jump.
+    const either = [wall - ahead(wall - DAY), wall - ahead(wall + DAY)];
+    return new Date(either.sort((a, b) => a - b).find((at) => at + ahead(at) === wall) ?? either[1]).toISOString();
   } catch { return text; }
 }
 /** The first and last day that were asked for, when the request names them, in the zone of the reader. */
 function asked() {
   const at = (text, back) => {
     const named = boundsZone();
-    if (named && /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d)?)?$/.test(text || "")) text = zoned((text + (isDay(text) ? "T00:00:00" : ":00")).slice(0, 19), named);
+    text = (text || "").trim().replace(/^(\S+) (?=\d)/, "$1T");
+    if (named && /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?)?$/.test(text)) text = zoned((text + (isDay(text) ? "T00:00:00" : ":00")).slice(0, 19), named);
     if (isDay(text)) return addDays(text, -back);
     const date = new Date(text || NaN);
     return isNaN(date) ? null : keyOf(new Date(date - back));

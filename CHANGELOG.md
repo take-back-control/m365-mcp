@@ -16,6 +16,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- The calendar view places events when `time_zone` is a Windows name such as `W. Europe Standard Time`; before, they stood under "Time unclear".
 - Lists of Teams messages leave out empty fields and the explanations about links and windows. `bodyTruncated` and `bodyChars` appear only on a message that was cut, `coverage.window` only when `start` or `end` was given.
 - `get_workbook_range` leaves out empty rows at the end.
 - `get_event` takes `event_id` and `get_message` takes `message_id`, like every other tool; the former `id` still works.
@@ -52,6 +53,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
+- The calendar view takes the first of two equal times when clocks go back.
 - The calendar view shows exactly the time asked for. `start` and `end` without an offset are UTC, as for the server.
 - More notes to AI assistants are found, such as "AI language models" and "KI-Assistenten, die das lesen".
 - A note to an AI that only looks like one, such as "Notes for language: …", is no longer marked as suspicious.
