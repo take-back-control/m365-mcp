@@ -396,12 +396,16 @@ async fn replies_and_forwards_act_on_the_callers_own_message() {
         )
         .await;
     let seen = graph.seen();
-    assert_eq!(seen[0].target, "/v1.0/me/messages/AAMk%2F1%3D/reply");
-    assert_eq!(seen[0].json(), json!({"comment": "Thanks"}));
-    assert_eq!(seen[1].target, "/v1.0/me/messages/m2/replyAll");
-    assert_eq!(seen[2].target, "/v1.0/me/messages/m3/forward");
     assert_eq!(
-        seen[2].json(),
+        seen[0].target,
+        "/v1.0/me/messages/AAMk%2F1%3D?$select=from,replyTo,toRecipients,ccRecipients"
+    );
+    assert_eq!(seen[1].target, "/v1.0/me/messages/AAMk%2F1%3D/reply");
+    assert_eq!(seen[1].json(), json!({"comment": "Thanks"}));
+    assert_eq!(seen[3].target, "/v1.0/me/messages/m2/replyAll");
+    assert_eq!(seen[4].target, "/v1.0/me/messages/m3/forward");
+    assert_eq!(
+        seen[4].json(),
         json!({"toRecipients": [{"emailAddress": {"address": "anna@example.com"}}], "comment": "FYI"})
     );
 }
@@ -1271,4 +1275,75 @@ fn the_upload_host_pin_is_https_on_outlook_only() {
     ] {
         assert!(!attach::upload_url_allowed(refused), "{refused}");
     }
+}
+
+/// The answer names who a reply went to, as the original message says it.
+#[tokio::test]
+async fn a_reply_says_who_got_it() {
+    let one = |address: &str| json!({"emailAddress": {"address": address}});
+    let original = |from: &str, reply_to: &[&str]| {
+        json!({
+            "id": "m1",
+            "from": one(from),
+            "replyTo": reply_to.iter().map(|address| one(address)).collect::<Vec<_>>(),
+            "toRecipients": [one(JORDAN), one("sam@example.com"), one("anna@example.com")],
+            "ccRecipients": [one("kim@example.com")],
+        })
+    };
+    for (message, tool, to, cc) in [
+        (
+            original("anna@example.com", &[]),
+            "reply_to_message",
+            json!(["anna@example.com"]),
+            Value::Null,
+        ),
+        (
+            original("anna@example.com", &["desk@example.com"]),
+            "reply_to_message",
+            json!(["desk@example.com"]),
+            Value::Null,
+        ),
+        (
+            original("anna@example.com", &[]),
+            "reply_all_to_message",
+            json!(["anna@example.com", "sam@example.com"]),
+            json!(["kim@example.com"]),
+        ),
+        // Graph does not document who gets an answer to one's own message.
+        (
+            original(JORDAN, &[]),
+            "reply_to_message",
+            Value::Null,
+            Value::Null,
+        ),
+    ] {
+        let (graph, session) = family_stub(
+            vec![(200, message), (202, Value::Null)],
+            None,
+            Some(JORDAN),
+            ON,
+        )
+        .await;
+        let arguments = json!({"message_id": "m1", "comment": "Thanks"});
+        let sent = session.expect(tool, arguments).await;
+        assert_eq!(sent["to"], to, "{sent}");
+        assert_eq!(sent["cc"], cc, "{sent}");
+        assert_eq!(graph.seen().len(), 2);
+    }
+    let (graph, session) = family_stub(
+        vec![(
+            404,
+            json!({"error": {"code": "ErrorItemNotFound", "message": "gone"}}),
+        )],
+        None,
+        Some(JORDAN),
+        ON,
+    )
+    .await;
+    let arguments = json!({"message_id": "m1", "comment": "Thanks"});
+    session
+        .call("reply_to_message", arguments)
+        .await
+        .unwrap_err();
+    assert_eq!(graph.seen().len(), 1, "nothing is sent for a wrong id");
 }

@@ -26,7 +26,7 @@ use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{COVERAGE_ATTACHMENTS, LISTS_PATH, TaskItemsParams, collection_path, item_path};
+use super::{LISTS_PATH, TaskItemsParams, collection_path, item_path};
 use crate::cursor::Refusal;
 use crate::delegate::write_error;
 use crate::mcp::{
@@ -107,7 +107,6 @@ impl M365McpService {
             &params,
             "attachments",
             summarize_attachment,
-            COVERAGE_ATTACHMENTS,
         )
         .await
     }
@@ -417,23 +416,12 @@ fn changes_page(data: &Value, list: &str, phase: &str) -> Result<Value, ErrorDat
         })
         .collect();
     let more = next.is_some();
-    let traversal = match (more, next_link.is_some(), delta_link.is_some()) {
-        (true, true, _) => {
-            "Graph offered a further page of this round: call again with next_link and the same \
-             list_id; until a page comes back complete, the changes are partial."
-        }
-        (true, false, _) => {
-            "Graph offered a further page and this server refused its link, so this round is \
-             incomplete. Start a new baseline."
-        }
-        (false, _, true) => {
-            "This was the last page of the round. Keep delta_link to read what changes next."
-        }
-        (false, _, false) => {
-            "This was the last page, but Graph's delta link was refused by this server, so no \
-             delta_link is offered. Start a new baseline for the next sync."
-        }
-    };
+    let mut coverage = json!({
+        "notCovered": "Checklist items and attachments.",
+    });
+    if let Some(note) = crate::teams::delta_note(more, next_link.is_some(), delta_link.is_some()) {
+        coverage["traversal"] = json!(note);
+    }
     Ok(json!({
         "items": projected,
         "next_link": next_link,
@@ -441,12 +429,7 @@ fn changes_page(data: &Value, list: &str, phase: &str) -> Result<Value, ErrorDat
         "complete": !more,
         "phase": phase,
         "returned_count": projected.len(),
-        "coverage": {
-            "scope": "One list of the signed-in user's own To Do.",
-            "traversal": traversal,
-            "changes": "Each item is a task's latest state, not every change; `change: deleted` means it was removed from this list.",
-            "notCovered": "Other lists, checklist items and attachments.",
-        },
+        "coverage": coverage,
     }))
 }
 

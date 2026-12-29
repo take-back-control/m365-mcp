@@ -352,8 +352,20 @@ impl M365McpService {
         path: &str,
         continued: bool,
     ) -> Result<Value, ErrorData> {
+        self.get_page_with(ctx, path, continued, &[]).await
+    }
+
+    /// [`Self::get_page`] with request headers.
+    async fn get_page_with(
+        &self,
+        ctx: &RequestContext<RoleServer>,
+        path: &str,
+        continued: bool,
+        headers: &[(&str, String)],
+    ) -> Result<Value, ErrorData> {
         let token = token_from_ctx(ctx)?;
-        self.graph.get(&token.0, path).await.map_err(|error| {
+        let answer = self.graph.get_with(&token.0, path, headers).await;
+        answer.map_err(|error| {
             let mapped = map_graph_error(&error);
             if continued && error.status == Some(reqwest::StatusCode::BAD_REQUEST) {
                 ErrorData::invalid_params(
@@ -794,6 +806,9 @@ pub struct ListEventsParams {
     /// fixes the page size.
     #[schemars(range(min = 1, max = MAX_EVENTS_TOP), extend("default" = DEFAULT_EVENTS_TOP))]
     pub top: Option<u32>,
+    /// The zone the event times come back in, such as `Asia/Singapore`; UTC without it. It does not
+    /// change how `start` and `end` are read. With `next_link`, repeat it.
+    pub time_zone: Option<String>,
     /// The previous page's `next_link`, with the same window.start/end. Lasts an hour.
     pub next_link: Option<String>,
 }
@@ -886,11 +901,7 @@ impl M365McpService {
                     "children": field(folder, "childFolderCount"),
                 })
             },
-            json!({
-                "scope": "One level of folders. A folder with `children` above 0 has \
-                          subfolders that are not in this list: call again with its id as \
-                          `parent`.",
-            }),
+            json!({}),
         )?;
         structured(with_note(
             provenance(self.hand_out(page, traversal), reading.as_ref()),
@@ -1368,9 +1379,7 @@ impl M365McpService {
         let data = self.get_page(&ctx, &path, cursor.is_some()).await?;
         structured(provenance(
             self.hand_out(
-                teams::unfiltered_page(&data, &routes, summarize_calendar, json!({
-                    "scope": "The signed-in user's /me/calendars collection, not tenant-wide discovery.",
-                }))?,
+                teams::unfiltered_page(&data, &routes, summarize_calendar, json!({}))?,
                 traversal,
             ),
             reading.as_ref(),
@@ -1410,7 +1419,10 @@ impl M365McpService {
         let reading = self.reading_for(&ctx);
         let root = mailbox_root(reading.as_ref());
         let window = teams::Window::parse(Some(&start), Some(&end))?;
-        let traversal = binding(&ctx, "list_events", &[], window.key());
+        let zone = params.time_zone.as_deref().map(str::trim);
+        let zone = zone.map(crate::tasks_write::time_zone).transpose()?;
+        let key = zone.map_or_else(|| window.key(), |zone| format!("{} {zone}", window.key()));
+        let traversal = binding(&ctx, "list_events", &[], key);
         let cursor = self.follow(params.next_link.as_deref(), &traversal)?;
         let routes = [
             format!("{root}/calendarView"),
@@ -1433,17 +1445,22 @@ impl M365McpService {
                 ),
             )
         };
-        let data = self.get_page(&ctx, &path, cursor.is_some()).await?;
+        let prefer = zone.map(|zone| ("Prefer", format!("outlook.timezone=\"{zone}\"")));
+        let data = self
+            .get_page_with(&ctx, &path, cursor.is_some(), prefer.as_slice())
+            .await?;
         let mut page = teams::unfiltered_page(
             &data,
             &routes,
             summarize_event,
             json!({
-                "scope": "Graph calendarView of the signed-in user's default calendar. Overlapping events, including occurrences and exceptions, are not filtered by their start here.",
-                "notCovered": "Other calendars are not queried. Absent or null event fields remain unknown; hideAttendees can conceal other participants.",
+                "notCovered": "Other calendars.",
             }),
         )?;
         page["window"] = json!({"start": start, "end": end});
+        if let Some(zone) = zone {
+            page["window"]["time_zone"] = json!(zone);
+        }
         structured(provenance(
             self.hand_out(
                 with_note(

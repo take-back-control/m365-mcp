@@ -791,7 +791,8 @@ Follow the existing opaque `nl_…` handle until `complete` is true, even after 
 short or empty page. For `list_events`, pass the first result's `window.start`
 and `window.end` on every continuation. This also freezes its default seven-day
 window. An input datetime without an offset is UTC, matching Graph's existing
-contract; the returned window is explicit UTC. Handles remain bound to the signed-in tenant/subject, tool and window;
+contract; the returned window is explicit UTC. `time_zone` sets the zone the event
+times come back in (UTC without it); repeat it on every continuation. Handles remain bound to the signed-in tenant/subject, tool and window;
 they expire in an hour and do not survive a restart. An unsafe Graph next-link
 leaves `complete: false` with an explanation, never a false end-of-results.
 
@@ -817,7 +818,8 @@ and [calendarView](https://learn.microsoft.com/en-us/graph/api/calendar-list-cal
 `items`, `next_link`, `complete`, `scanned_count`, `returned_count` and a
 `coverage` object. `complete: true` means the end of *the requested traversal*
 was reached — never that the answer is a full picture of the tenant. Keep
-calling with `next_link` until it is true.
+calling with `next_link` until it is true. `coverage` names only what the page
+leaves out; its `traversal` appears only when Graph has more that cannot be read.
 
 `next_link` is a short handle (`nl_` and 24 hex characters) that this server
 issued, not Microsoft Graph's `@odata.nextLink`. The link Graph sent stays on

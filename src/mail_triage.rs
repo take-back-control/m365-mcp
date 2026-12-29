@@ -585,15 +585,7 @@ impl M365McpService {
             |link| teams::validated_cursor(link, &routes),
         )?;
         let data = self.get_page(&ctx, &path, cursor.is_some()).await?;
-        let page = teams::unfiltered_page(
-            &data,
-            &routes,
-            summarize_override,
-            json!({
-                "scope": "The signed-in user's own Focused Inbox overrides.",
-                "notCovered": "Another user's overrides, and how mail from senders without an override is classified.",
-            }),
-        )?;
+        let page = teams::unfiltered_page(&data, &routes, summarize_override, json!({}))?;
         structured(self.hand_out(page, traversal))
     }
 }
@@ -928,23 +920,18 @@ fn changes_page(
         .filter(|item| item["change"] == "deleted")
         .count();
     let more = next.is_some();
-    let traversal = match (more, next_link.is_some(), delta_link.is_some()) {
-        (true, true, _) => {
-            "Graph offered a further page of this round. Call again with next_link and the same \
-             folder; until a page comes back complete, the changes are partial."
-        }
-        (true, false, _) => {
-            "Graph offered a further page and this server refused its continuation link, so \
-             this round cannot be continued and is incomplete. Start a new baseline."
-        }
-        (false, _, true) => {
-            "This was the last page of the round. Keep delta_link to read what changes next."
-        }
-        (false, _, false) => {
-            "This was the last page, but Graph's delta link was refused by this server, so no \
-             delta_link is offered. Start a new baseline for the next sync."
-        }
-    };
+    let mut coverage = json!({
+        "changes": "Each message is in its latest state and can appear twice: keep the last. `deleted` includes a move to another folder.",
+        "notCovered": "Other folders, and child folders of this one.",
+    });
+    if let Some(since) = received_since {
+        coverage["filter"] = json!(format!(
+            "The baseline holds messages received at or after {since}; later syncs still report removals and read-state changes of older ones."
+        ));
+    }
+    if let Some(note) = crate::teams::delta_note(more, next_link.is_some(), delta_link.is_some()) {
+        coverage["traversal"] = json!(note);
+    }
     Ok(json!({
         "items": projected,
         "next_link": next_link,
@@ -959,18 +946,7 @@ fn changes_page(
         "scanned_count": items.len(),
         "returned_count": projected.len(),
         "deleted_count": deleted,
-        "coverage": {
-            "scope": match state.phase {
-                DeltaPhase::Baseline => "Every message in this one folder now (received_since, when given on the baseline, limits it to messages received from then).",
-                _ => "Messages in this one folder that were added, changed or removed since the delta link was issued, each in its latest state.",
-            },
-            "filter": received_since.map_or(Value::Null, |since| json!(format!(
-                "Baseline limited to messages received at or after {since}; later syncs still report removals and read-state changes of older messages."
-            ))),
-            "traversal": traversal,
-            "changes": "Each item is a message's latest state, not every change. `change: deleted` means removed from this folder, which includes a move to another folder. The same message can appear more than once; keep the last occurrence.",
-            "notCovered": "Other folders, and child folders of this one.",
-        },
+        "coverage": coverage,
     }))
 }
 

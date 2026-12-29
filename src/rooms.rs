@@ -109,8 +109,7 @@ impl M365McpService {
             &routes,
             summarize_room_list,
             json!({
-                "scope": "Every room list in the tenant's places directory.",
-                "notCovered": "Rooms that belong to no room list (list_rooms without room_list reads every room).",
+                "notCovered": "Rooms in no room list (list_rooms without room_list).",
             }),
         )?;
         structured(self.hand_out(
@@ -189,11 +188,7 @@ impl M365McpService {
             &routes,
             summarize_room,
             json!({
-                "scope": room_list.as_ref().map_or_else(
-                    || "Every room in the tenant's places directory.".to_owned(),
-                    |list| format!("The rooms of the room list {list}."),
-                ),
-                "notCovered": "Workspaces and desks, and whether a room is free (get_schedule with its emailAddress says that).",
+                "notCovered": "Workspaces and desks, and whether a room is free (get_schedule).",
             }),
         )?;
         structured(self.hand_out(

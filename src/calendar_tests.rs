@@ -505,3 +505,37 @@ async fn calendar_invalid_windows_are_refused_before_graph_and_top_stays_bounded
         assert_eq!(tool["annotations"]["idempotentHint"], true);
     }
 }
+
+#[tokio::test]
+async fn event_times_come_in_the_zone_asked_for() {
+    let link = "https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=next";
+    let (graph, client) = crate::delegate::tests::family_stub(
+        vec![(200, json!({"value": [], "@odata.nextLink": link}))],
+        None,
+        None,
+        crate::config::Families::default(),
+    )
+    .await;
+    let mut args = window();
+    client.expect("list_events", args.clone()).await;
+    args["time_zone"] = json!("Asia/Singapore");
+    let page = client.expect("list_events", args.clone()).await;
+    assert_eq!(page["window"]["time_zone"], "Asia/Singapore");
+    assert_eq!(page["coverage"], json!({"notCovered": "Other calendars."}));
+    args["next_link"] = page["next_link"].clone();
+    client.expect("list_events", args.clone()).await;
+    let seen = graph.seen();
+    assert_eq!(seen[0].header("prefer"), None);
+    for request in &seen[1..3] {
+        assert_eq!(
+            request.header("prefer"),
+            Some("outlook.timezone=\"Asia/Singapore\"")
+        );
+    }
+    // The next page of one list keeps its zone.
+    args.as_object_mut().unwrap().remove("time_zone");
+    assert!(client.call("list_events", args.clone()).await.is_err());
+    args["time_zone"] = json!("UTC\"\r\nX-Other: 1");
+    assert!(client.call("list_events", args).await.is_err());
+    assert_eq!(graph.seen().len(), 3);
+}

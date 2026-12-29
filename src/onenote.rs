@@ -214,10 +214,7 @@ impl M365McpService {
             route.clone(),
             route,
             summarize_container,
-            json!({
-                "scope": "The OneNote notebooks of the signed-in user, or of the group or site named.",
-                "notCovered": "Other users' personal notebooks.",
-            }),
+            json!({}),
         )
         .await
     }
@@ -255,7 +252,6 @@ impl M365McpService {
             route,
             summarize_container,
             json!({
-                "scope": "The sections directly in one notebook or section group.",
                 "notCovered": "Sections inside section groups below it (list_section_groups finds them).",
             }),
         )
@@ -303,7 +299,6 @@ impl M365McpService {
             first,
             summarize_page,
             json!({
-                "scope": "One OneNote section, in Graph's order (most recently changed first).",
                 "notCovered": "Page content (get_page_content reads one).",
             }),
         )

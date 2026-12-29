@@ -258,8 +258,7 @@ impl M365McpService {
             params.next_link.as_deref(),
             summarize_rule,
             json!({
-                "scope": "The signed-in user's own Inbox rules.",
-                "notCovered": "Another user's rules, rules on other folders, and server-side transport rules an administrator set.",
+                "notCovered": "Rules on other folders, and rules an administrator set.",
             }),
         )
         .await
@@ -288,10 +287,7 @@ impl M365McpService {
             CATEGORIES_ROUTE,
             params.next_link.as_deref(),
             summarize_category,
-            json!({
-                "scope": "The signed-in user's own category list.",
-                "notCovered": "Another user's categories. A name used on a message but absent here has no colour.",
-            }),
+            json!({}),
         )
         .await
     }

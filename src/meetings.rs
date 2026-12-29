@@ -1106,54 +1106,32 @@ fn clean(text: &str) -> String {
 
 static TRANSCRIPTS_COVERAGE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
     json!({
-        "scope": "Transcripts of this one online meeting, which the signed-in user organised \
-                  or was invited to, as Microsoft Graph lists them under /me.",
-        "notCovered": "The text: read it with get_meeting_transcript. A meeting that has \
-                       expired lists nothing. Ad hoc calls are not covered. A continuation \
-                       Graph names under a user id rather than /me is refused, and the page then \
-                       says complete: false.",
-        "permissions": "Delegated OnlineMeetingTranscript.Read.All. A tenant setting can also \
-                        turn Graph access to transcripts off, which Graph answers with 403.",
+        "notCovered": "The text (get_meeting_transcript), ad hoc calls, and meetings that have \
+                    expired.",
     })
 });
 
 static RECORDINGS_COVERAGE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
     json!({
-        "scope": "Recordings of this one online meeting, which the signed-in user organised \
-                  or was invited to, as Microsoft Graph lists them under /me.",
-        "notCovered": "The video: this server never downloads or returns recording content. \
-                       Graph's recording metadata carries no size in bytes, so sizeBytes is \
-                       null; durationSeconds is endDateTime minus createdDateTime when both are \
-                       present. A meeting that has expired lists nothing.",
-        "permissions": "Delegated OnlineMeetingRecording.Read.All.",
+        "notCovered": "The video: this server never downloads it. Meetings that have expired.",
     })
 });
 
 static REPORTS_COVERAGE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
     json!({
-        "scope": "Attendance reports of this one online meeting, which the signed-in user \
-                  organised or was invited to, one per time it ran.",
-        "notCovered": "The people: read them with get_attendance_report.",
-        "permissions": "Delegated OnlineMeetingArtifact.Read.All.",
+        "notCovered": "The people (get_attendance_report).",
     })
 });
 
 static RECORDS_COVERAGE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
     json!({
-        "scope": "Attendance records of this one report.",
-        "notCovered": "Breakout rooms: Microsoft documents that attendance records leave them \
-                       out.",
-        "permissions": "Delegated OnlineMeetingArtifact.Read.All.",
+        "notCovered": "Breakout rooms.",
     })
 });
 
 static INSIGHTS_COVERAGE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
     json!({
-        "scope": "Copilot AI insights of this one online meeting, read under the signed-in \
-                  user's own id.",
-        "notCovered": "A meeting that has expired lists nothing.",
-        "permissions": "Delegated OnlineMeetingAiInsight.Read.All, and a Microsoft 365 Copilot \
-                        licence for the signed-in user.",
+        "notCovered": "Meetings that have expired.",
     })
 });
 

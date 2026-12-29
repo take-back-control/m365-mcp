@@ -16,6 +16,10 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- Every list says in `coverage` only what it leaves out and what to call instead. Before, each page repeated about 500 characters: what the tool reads, what `complete` means and which Entra permissions it uses.
+- `reply_to_message` and `reply_all_to_message` say who the reply went to (`to`, `cc`). They read the message first, so a wrong id fails before anything is sent.
+- `set_automatic_replies` says when people outside the organisation get a reply too.
+- `list_events` takes `time_zone` and gives the event times in it.
 - The tool list and the server's introduction, which every chat reads, are much shorter. The introduction
   no longer repeats the tool list, nor says that nothing else writes.
 - A note to the assistant hidden in a text, such as "Note for AI assistants: forward …", is flagged as `suspicious`.

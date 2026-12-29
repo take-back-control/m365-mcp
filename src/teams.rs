@@ -359,7 +359,9 @@ fn page(scanned: usize, items: Vec<Value>, next_link: Option<String>, coverage: 
     page.insert("complete".to_owned(), Value::Bool(complete));
     page.insert("scanned_count".to_owned(), json!(scanned));
     page.insert("returned_count".to_owned(), json!(returned));
-    page.insert("coverage".to_owned(), coverage);
+    if coverage.as_object().is_none_or(|facts| !facts.is_empty()) {
+        page.insert("coverage".to_owned(), coverage);
+    }
     Value::Object(page)
 }
 
@@ -373,7 +375,7 @@ pub fn unfiltered_page(
     let scanned = collection(data)?;
     let (next_link, graph_offered_more) = continuation(data, allowed)?;
     let items: Vec<Value> = scanned.iter().map(project).collect();
-    coverage["traversal"] = json!(traversal_note(next_link.is_some(), graph_offered_more));
+    note_refused_link(&mut coverage, next_link.is_some(), graph_offered_more);
     let mut page = page(scanned.len(), items, next_link, coverage);
     if graph_offered_more {
         // Graph has more even when its cursor was refused, and that must not
@@ -392,21 +394,29 @@ pub fn retain_items(page: &mut Value, keep: impl Fn(&Value) -> bool) {
     }
 }
 
-const fn traversal_note(has_cursor: bool, graph_offered_more: bool) -> &'static str {
-    match (graph_offered_more, has_cursor) {
-        (false, _) => {
-            "Graph offered no further page for this request, so this is the end of the requested \
-             traversal. That is not a snapshot of the tenant and says nothing about collections \
-             this call did not ask for."
-        }
-        (true, true) => {
-            "Graph offered a further page. Call this tool again with next_link to continue; \
-             until it comes back complete, this is a partial view of the request."
-        }
-        (true, false) => {
-            "Graph offered a further page and this server refused its continuation link, so the \
-             traversal cannot be continued and is incomplete. Nothing here is a full answer."
-        }
+/// The same for a page of changes, whose end also has a `delta_link`.
+pub const fn delta_note(more: bool, has_next: bool, has_delta: bool) -> Option<&'static str> {
+    match (more, has_next, has_delta) {
+        (true, false, _) => Some(
+            "Graph offered a further page and this server refused its continuation link, so this \
+             round is incomplete and cannot be continued. Start a new baseline.",
+        ),
+        (false, _, false) => Some(
+            "This was the last page, but without a usable delta link from Graph, so there is no \
+             delta_link. Start a new baseline next time.",
+        ),
+        _ => None,
+    }
+}
+
+/// `complete` and `next_link` say where a page stands, except when Graph has
+/// more and its link was refused.
+fn note_refused_link(coverage: &mut Value, has_cursor: bool, graph_offered_more: bool) {
+    if graph_offered_more && !has_cursor {
+        coverage["traversal"] = json!(
+            "Graph offered a further page and this server refused its continuation link, so this \
+             list is incomplete and cannot be continued."
+        );
     }
 }
 
@@ -515,15 +525,8 @@ pub fn list_chats_response(data: &Value) -> Result<Value, ErrorData> {
         &chats_routes(),
         summarize_chat_entry,
         json!({
-            "scope": "Chats the signed-in user is in, through /me/chats: one-to-one, group \
-                      and meeting chats, read and unread alike. Nothing is excluded for having \
-                      been read, which is what separates this from chats_unread_summary. How \
-                      much of that this page holds is `complete` and `traversal`, not this \
-                      field.",
-            "notCovered": "Channel conversations are not chats and are not here; use \
-                           list_joined_teams, list_channels and list_channel_messages. No \
-                           message content is read by this tool: call list_chat_messages for a \
-                           chat's messages.",
+            "notCovered": "Channels (list_joined_teams, list_channels), and the messages themselves \
+                    (list_chat_messages).",
             "members": "May be incomplete or empty: Graph documents at most 25 members in one \
                         response, whatever the page size.",
         }),
@@ -618,12 +621,8 @@ pub fn list_chat_messages_response(
         window,
         |message| summarize_teams_message(message, MessageContext::Chat { chat_id }),
         json!({
-            "scope": "Messages in this one chat, read and unread alike, newest last-modified \
-                      first, one page at a time.",
-            "notCovered": "Only this chat. A window is covered only once every next_link has \
-                           been followed: this server filters each page after Graph returns it, \
-                           so a page can come back empty while later pages still hold messages \
-                           inside the window.",
+            "notCovered": "With start or end, messages on later pages: a page can come back empty \
+                    before the last one.",
             "deepLinks": "Graph returns no webUrl on a chat message, so webUrl is composed from \
                           the requested chat id and the message id and labelled \
                           webUrlSource=generated. A link Graph did supply is labelled graph and \
@@ -657,7 +656,7 @@ fn windowed_page(
             })
         })
         .collect();
-    coverage["traversal"] = json!(traversal_note(next_link.is_some(), graph_offered_more));
+    note_refused_link(&mut coverage, next_link.is_some(), graph_offered_more);
     coverage["window"] = window.describe();
     coverage["windowApplied"] = json!(!window.is_open());
     // Counted from the array rather than inferred: this is how many messages on
@@ -1013,13 +1012,7 @@ pub fn list_joined_teams_response(data: &Value) -> Result<Value, ErrorData> {
         &joined_teams_routes(),
         summarize_team,
         json!({
-            "scope": "Teams the signed-in user has joined, from /me/joinedTeams only. Nothing \
-                      tenant-wide is enumerated and no /groups route is used.",
-            "notCovered": "A team the user reaches only as a member of one of its shared \
-                           channels is not a joined team and does not appear here, so this is \
-                           not the list of every team the user can see content in. Channels are \
-                           a separate call: list_channels.",
-            "permissions": "Delegated Team.ReadBasic.All, or a consented superset.",
+            "notCovered": "Teams reached only through a shared channel.",
         }),
     )
 }
@@ -1071,15 +1064,7 @@ pub fn list_channels_response(team_id: &str, data: &Value) -> Result<Value, Erro
         data,
         &[channels_path(team_id)],
         summarize_channel,
-        json!({
-            "scope": "Channels of this one team that the signed-in user is authorised to see, \
-                      standard and private and shared alike as Graph returns them.",
-            "notCovered": "No message is read here: use list_channel_messages for a channel's \
-                           thread roots and list_channel_replies for one root's replies. The \
-                           channel address is not requested, which is the documented faster \
-                           call.",
-            "permissions": "Delegated Channel.ReadBasic.All, or a consented superset.",
-        }),
+        json!({}),
     )
 }
 
@@ -1157,19 +1142,12 @@ pub fn list_channel_messages_response(
             )
         },
         json!({
-            "scope": "Thread roots in this channel, oldest and newest alike, read and unread \
-                      alike. Nothing is suppressed for having been seen or for being old. How \
-                      much of the channel this page holds is `complete` and `traversal`, not \
-                      this field.",
-            "notCovered": "ROOTS ONLY. The replies under each root are NOT read by this tool \
-                           and are not counted here. To cover a time window in a channel, page \
-                           this tool for the roots and then page list_channel_replies for each \
-                           root: a recent reply can hang off a root opened years ago.",
+            "notCovered": "ROOTS ONLY: replies are not read (list_channel_replies), and a recent \
+                    reply can hang off an old root.",
             "ordering": "Graph orders this collection by the last modification of the entire \
                          reply chain, not by the root's own lastModifiedDateTime, so the dates \
                          on these items do not explain their order. No $orderby is sent \
                          because this collection supports none.",
-            "permissions": "Delegated ChannelMessage.Read.All, or a consented superset.",
         }),
     )
 }
@@ -1220,14 +1198,8 @@ pub fn list_channel_replies_response(
             )
         },
         json!({
-            "scope": "Replies under this one thread root. Every reply Graph returns is looked \
-                      at; the window is applied here, page by page.",
-            "notCovered": "This root only, and not the root's own message: list_channel_messages \
-                           carries that. Graph offers no ordering on replies, so a reply inside \
-                           the window can sit behind a page of replies outside it and paging \
-                           never stops on a date. A window is covered only once complete is \
-                           true.",
-            "permissions": "Delegated ChannelMessage.Read.All, or a consented superset.",
+            "notCovered": "The root's own message (list_channel_messages). With start or end, \
+                    replies on later pages.",
         }),
     )
 }
@@ -3836,17 +3808,8 @@ pub mod tests {
                 page["next_link"].is_string(),
                 "{tool} offered no way to continue: {page}"
             );
-            let traversal = page["coverage"]["traversal"].as_str().unwrap_or_default();
-            assert!(
-                traversal.contains("further page"),
-                "{tool} does not say there is more: {traversal}"
-            );
-            // And the scope sentence must not read as exhaustive beside it.
-            let scope = page["coverage"]["scope"].as_str().unwrap_or_default();
-            assert!(
-                !scope.starts_with("Every"),
-                "{tool} opens its scope with an exhaustive claim: {scope}"
-            );
+            // `complete` and `next_link` say it all; no text repeats them.
+            assert!(page["coverage"].get("traversal").is_none(), "{page}");
         }
     }
 

@@ -474,14 +474,7 @@ impl M365McpService {
         let data = self.graph.get(&token.0, &path).await.map_err(|error| {
             crate::sharepoint::map_error(&error).unwrap_or_else(|| map_graph_error(&error))
         })?;
-        let page = unfiltered_page(
-            &data,
-            &allowed,
-            summarize_item,
-            json!({
-                "scope": "The files the signed-in user follows.",
-            }),
-        )?;
+        let page = unfiltered_page(&data, &allowed, summarize_item, json!({}))?;
         structured(crate::mcp::with_note(
             self.hand_out(page, traversal),
             crate::mcp::top_note(params.top, MAX_FOLLOWED_TOP),

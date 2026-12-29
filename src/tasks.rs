@@ -118,8 +118,7 @@ impl M365McpService {
             &routes,
             summarize_list,
             json!({
-                "scope": "The signed-in user's own To Do lists.",
-                "notCovered": "Anybody else's To Do, and Planner plans.",
+                "notCovered": "Planner tasks.",
             }),
         )?;
         structured(self.hand_out(page, traversal))
@@ -180,10 +179,9 @@ impl M365McpService {
             &routes,
             summarize_task,
             json!({
-                "scope": "One of the signed-in user's own To Do lists, in Graph's own order.",
                 "filter": filter.map_or(Value::Null, Value::String),
                 "dueBefore": bound,
-                "notCovered": "Other lists, checklist items inside a task, and task bodies (get_task reads one).",
+                "notCovered": "Checklist items and task bodies (get_task).",
             }),
         )?;
         if let Some(bound) = due_before {

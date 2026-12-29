@@ -626,7 +626,12 @@ impl M365McpService {
     ) -> Result<rmcp::model::CallToolResult, ErrorData> {
         require_nonempty(&params.message_id, "message_id")?;
         let comment = comment_text(&params.comment)?;
-        let path = format!("/me/messages/{}/{action}", segment(&params.message_id));
+        let message = format!("/me/messages/{}", segment(&params.message_id));
+        // Read before the send, so a wrong id fails with nothing sent.
+        let original = self
+            .get(ctx, &format!("{message}?$select={ANSWERED_FIELDS}"))
+            .await?;
+        let path = format!("{message}/{action}");
         self.write(
             ctx,
             Method::POST,
@@ -636,11 +641,62 @@ impl M365McpService {
         .await
         .map_err(|error| write_error(&error, CHECK_SENT))?;
         tracing::info!(tool, "graph write accepted");
-        structured(json!({
+        let mut sent = json!({
             "sent": true,
             "action": action,
             "messageId": params.message_id,
-        }))
+        });
+        let own = crate::delegate::caller_username(ctx);
+        answered(&mut sent, &original, own.as_deref(), action == "replyAll");
+        structured(sent)
+    }
+}
+
+/// What tells who a reply goes to.
+const ANSWERED_FIELDS: &str = "from,replyTo,toRecipients,ccRecipients";
+
+/// Adds who the reply went to: `replyTo` when the message names one, else its
+/// sender; a reply to all also its other recipients. An answer to a message of
+/// one's own is left out, because Graph does not document who gets it.
+fn answered(sent: &mut Value, original: &Value, own: Option<&str>, all: bool) {
+    let is_own = |recipient: &Value| {
+        let address = recipient.pointer("/emailAddress/address");
+        own.is_some_and(|own| {
+            address
+                .and_then(Value::as_str)
+                .is_some_and(|address| address.eq_ignore_ascii_case(own))
+        })
+    };
+    if original.get("from").is_none_or(is_own) {
+        return;
+    }
+    let list = |key: &str| {
+        let entries = original.get(key).and_then(Value::as_array);
+        entries.cloned().unwrap_or_default()
+    };
+    let mut to = list("replyTo");
+    if to.is_empty() {
+        to.push(original["from"].clone());
+    }
+    let mut cc = Vec::new();
+    if all {
+        to.extend(list("toRecipients").into_iter().filter(|one| !is_own(one)));
+        cc.extend(list("ccRecipients").into_iter().filter(|one| !is_own(one)));
+    }
+    let mut untrusted = Untrusted::default();
+    let mut names = |list: Vec<Value>| {
+        let mut names = untrusted.recipients(Some(&Value::Array(list)));
+        let mut seen = std::collections::HashSet::new();
+        names.retain(|name| seen.insert(name.clone()));
+        names
+    };
+    sent["to"] = json!(names(to));
+    let cc = names(cc);
+    if !cc.is_empty() {
+        sent["cc"] = json!(cc);
+    }
+    if untrusted.suspicious {
+        sent["suspicious"] = json!(true);
     }
 }
 

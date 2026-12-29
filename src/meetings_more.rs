@@ -76,11 +76,8 @@ const LOBBY_SCOPES: &[&str] = &[
 /// does not send, so it is not offered.
 const PRESENTERS: &[&str] = &["everyone", "organization", "organizer"];
 
-const COVERAGE: &str = "The signed-in user's own default calendar (calendarView) over the \
-     window, each event with an online meeting followed to its meeting by its join link. A \
-     meeting created with create_online_meeting is on no calendar and is not seen here; a \
-     meeting somebody else organised is reachable only if you were on its invite. Transcript \
-     text is read with get_meeting_transcript.";
+const NOT_COVERED: &str = "Other calendars, meetings made with create_online_meeting (they are on \
+     no calendar), and the text (get_meeting_transcript).";
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -173,7 +170,12 @@ impl M365McpService {
             ),
         };
         let data = self.get_page(&ctx, &path, cursor.is_some()).await?;
-        let mut page = unfiltered_page(&data, &routes, Value::clone, json!({ "scope": COVERAGE }))?;
+        let mut page = unfiltered_page(
+            &data,
+            &routes,
+            Value::clone,
+            json!({ "notCovered": NOT_COVERED }),
+        )?;
         let events: Vec<Value> = page
             .get("items")
             .and_then(Value::as_array)

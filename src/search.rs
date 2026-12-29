@@ -430,30 +430,22 @@ fn search_hits_page(answer: &Value, kind: Kind, from: usize) -> Result<Value, Er
     let next_link =
         (more && !hits.is_empty() && next <= MAX_OFFSET).then(|| format!("{OFFSET_PREFIX}{next}"));
     let items: Vec<Value> = hits.iter().map(|hit| summarize_hit(hit, kind)).collect();
-    Ok(json!({
+    let mut page = json!({
         "items": items,
         "next_link": next_link,
         "complete": !more,
         "from": from,
         "returned_count": hits.len(),
         "coverage": {
-            "scope": match kind {
-                Kind::Messages => "Teams chat and channel messages the signed-in user can read.",
-                Kind::Events => "The signed-in user's own primary calendar.",
-                Kind::Files | Kind::ListItems | Kind::Sites =>
-                    "OneDrive and SharePoint content the signed-in user can open.",
-            },
-            "traversal": if more && next_link.is_none() {
-                "Microsoft Search says more results are available, past what this tool pages to; \
-                 narrow the query to reach them."
-            } else if more {
-                "Microsoft Search says more results are available: call again with next_link."
-            } else {
-                "Microsoft Search says no more results are available for this query."
-            },
-            "ranking": "Relevance, as Microsoft Search ranks it; it cannot be sorted.",
+            "ranking": "Relevance; it cannot be sorted.",
         },
-    }))
+    });
+    if more && next_link.is_none() {
+        page["coverage"]["traversal"] = json!(
+            "There are more results than this tool pages to; narrow the query to reach them."
+        );
+    }
+    Ok(page)
 }
 
 fn summarize_hit(hit: &Value, kind: Kind) -> Value {

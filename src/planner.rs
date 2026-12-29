@@ -198,8 +198,8 @@ impl M365McpService {
             &routes,
             summarize_task,
             json!({
-                "scope": "Planner tasks assigned to the signed-in user.",
-                "notCovered": "Unassigned tasks and tasks assigned only to others (list_plan_tasks reads a whole plan), and anybody else's assignments.",
+                "notCovered": "Unassigned tasks and tasks of others (list_plan_tasks reads a whole \
+                    plan).",
             }),
         )?;
         if open {
@@ -237,10 +237,7 @@ impl M365McpService {
             MY_PLANS.to_owned(),
             MY_PLANS.to_owned(),
             summarize_plan,
-            json!({
-                "scope": "Planner plans shared with the signed-in user.",
-                "notCovered": "Plans the user is not a member of.",
-            }),
+            json!({}),
         )
         .await
     }
@@ -274,7 +271,6 @@ impl M365McpService {
             route,
             summarize_task,
             json!({
-                "scope": "One Planner plan, every task, read with the signed-in user's own access.",
                 "notCovered": "Task descriptions and checklists (get_planner_task reads one).",
             }),
         )
@@ -310,7 +306,6 @@ impl M365McpService {
             route,
             summarize_bucket,
             json!({
-                "scope": "The buckets of one Planner plan.",
                 "notCovered": "The tasks in them (list_plan_tasks).",
             }),
         )

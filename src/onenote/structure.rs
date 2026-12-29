@@ -253,10 +253,7 @@ impl M365McpService {
             route.clone(),
             route,
             summarize_container,
-            json!({
-                "scope": "Section groups in the signed-in user's OneNote, or the group's or site's named.",
-                "notCovered": "Other users' personal notebooks.",
-            }),
+            json!({}),
         )
         .await
     }

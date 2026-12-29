@@ -398,11 +398,7 @@ impl M365McpService {
             &data,
             &routes,
             |pinned| summarize_pinned(pinned, &chat_id),
-            json!({
-                "scope": "The pins of this one chat, which must be one the signed-in user is in.",
-                "notCovered": "Channel messages cannot be pinned through Microsoft Graph v1.0.",
-                "permissions": "Delegated Chat.Read or Chat.ReadWrite.",
-            }),
+            json!({}),
         )?;
         structured(self.hand_out(page, traversal))
     }
@@ -700,25 +696,20 @@ fn associated_teams_page(data: &Value) -> Result<Value, ErrorData> {
     let more = data
         .get("@odata.nextLink")
         .is_some_and(|link| !link.is_null());
-    Ok(json!({
+    let mut page = json!({
         "items": items,
         "complete": !more,
         "scanned_count": teams.len(),
         "returned_count": teams.len(),
         "coverage": {
-            "scope": "Teams the signed-in user is a direct member of, and the host teams of \
-                      shared channels the user is a member of.",
-            "notCovered": "Channels are not listed here: use list_channels for a team you \
-                           joined.",
-            "permissions": "Delegated Team.ReadBasic.All.",
-            "traversal": if more {
-                "Microsoft Graph offered a further page, which this tool does not follow; this \
-                 is a partial list."
-            } else {
-                "Microsoft Graph offered no further page."
-            },
+            "notCovered": "Their channels (list_channels).",
         },
-    }))
+    });
+    if more {
+        page["coverage"]["traversal"] =
+            json!("Graph offered a further page, which this tool does not follow.");
+    }
+    Ok(page)
 }
 
 fn summarize_associated_team(team: &Value) -> Value {

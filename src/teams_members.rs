@@ -148,17 +148,7 @@ impl M365McpService {
             None => routes[0].clone(),
         };
         let data = self.get_page(&ctx, &request, cursor.is_some()).await?;
-        let page = unfiltered_page(
-            &data,
-            &routes,
-            summarize_member,
-            json!({
-                "scope": "Members of this one chat, read through /me/chats, so only a chat the \
-                          signed-in user is in.",
-                "notCovered": "Messages are not read here: use list_chat_messages.",
-                "permissions": "Delegated ChatMember.ReadWrite or Chat.Read.",
-            }),
-        )?;
+        let page = unfiltered_page(&data, &routes, summarize_member, json!({}))?;
         structured(self.hand_out(page, traversal))
     }
 
@@ -197,10 +187,8 @@ impl M365McpService {
             &routes,
             summarize_member,
             json!({
-                "scope": "Members of this one team, which is one the signed-in user has joined.",
-                "notCovered": "Members of a shared channel who are not team members are not \
-                               listed: use list_channel_members for a channel.",
-                "permissions": "Delegated TeamMember.Read.All.",
+                "notCovered": "Members of a shared channel who are not team members \
+                    (list_channel_members).",
             }),
         )?;
         structured(with_note(
@@ -245,10 +233,8 @@ impl M365McpService {
             &routes,
             summarize_member,
             json!({
-                "scope": "Members of this one channel, in a team the signed-in user has joined.",
                 "notCovered": "A standard channel's members are the team's; this lists what \
                                Graph returns for the channel.",
-                "permissions": "Delegated ChannelMember.Read.All.",
             }),
         )?;
         structured(with_note(

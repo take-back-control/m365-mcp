@@ -124,8 +124,8 @@ impl M365McpService {
             &routes,
             summarize_folder,
             json!({
-                "scope": "The contact folders directly under the default Contacts folder of this mailbox.",
-                "notCovered": "The default Contacts folder itself (list_contacts without folder_id reads it) and child folders of the folders listed.",
+                "notCovered": "The default Contacts folder itself (list_contacts without folder_id) and \
+                    child folders.",
             }),
         )?;
         structured(provenance(self.hand_out(page, traversal), reading.as_ref()))
@@ -196,14 +196,10 @@ impl M365McpService {
             &routes,
             summarize_contact,
             json!({
-                "scope": folder.as_ref().map_or_else(
-                    || "The default Contacts folder of this mailbox, in Graph's own order.".to_owned(),
-                    |_| "The one contact folder named by folder_id, in Graph's own order.".to_owned(),
-                ),
                 "filter": params.email.as_deref().map_or(Value::Null, |email| json!(format!(
                     "Only contacts whose emailAddresses include exactly {email}."
                 ))),
-                "notCovered": "Other contact folders, child folders, the directory (the organisation's address book) and people the user has only emailed.",
+                "notCovered": "Other contact folders, and the organisation's address book.",
             }),
         )?;
         structured(provenance(

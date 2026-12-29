@@ -138,9 +138,6 @@ const COLUMN_TYPES: &[&str] = &[
     "contentApprovalStatus",
 ];
 
-const PERMISSIONS: &str = "Delegated Sites.Read.All in the tenant that issued the token, and \
-     SharePoint access for the signed-in user on this site. A result is only what both allow.";
-
 // ---------------------------------------------------------------------------
 // Parameters.
 // ---------------------------------------------------------------------------
@@ -344,12 +341,15 @@ impl M365McpService {
         );
         let traversal = binding(&ctx, "sharepoint_list_lists", &[&site], top.to_string());
         let page = self
-            .content_page(&ctx, traversal, params.next_link.as_deref(), first, &[path], &[], |data, allowed| {
-                unfiltered_page(data, allowed, summarize_list, json!({
-                    "scope": "The lists and document libraries of this one site that the signed-in user can see, hidden ones included and marked.",
-                    "permissions": PERMISSIONS,
-                }))
-            })
+            .content_page(
+                &ctx,
+                traversal,
+                params.next_link.as_deref(),
+                first,
+                &[path],
+                &[],
+                |data, allowed| unfiltered_page(data, allowed, summarize_list, json!({})),
+            )
             .await?;
         structured(with_note(page, top_note(params.top, MAX_TOP)))
     }
@@ -412,13 +412,24 @@ impl M365McpService {
         );
         let headers = request.headers();
         let page = self
-            .content_page(&ctx, traversal, params.next_link.as_deref(), request.first, &[request.path], &headers, |data, allowed| {
-                unfiltered_page(data, allowed, summarize_list_item, json!({
-                    "scope": "Items of this one list that the signed-in user can see and that match every condition given.",
-                    "filter": request.description,
-                    "permissions": PERMISSIONS,
-                }))
-            })
+            .content_page(
+                &ctx,
+                traversal,
+                params.next_link.as_deref(),
+                request.first,
+                &[request.path],
+                &headers,
+                |data, allowed| {
+                    unfiltered_page(
+                        data,
+                        allowed,
+                        summarize_list_item,
+                        json!({
+                            "filter": request.description,
+                        }),
+                    )
+                },
+            )
             .await?;
         structured(with_note(page, top_note(params.top, MAX_TOP)))
     }
@@ -486,9 +497,7 @@ impl M365McpService {
         let page = self
             .content_page(&ctx, traversal, params.next_link.as_deref(), first, &[path], &[], |data, allowed| {
                 unfiltered_page(data, allowed, summarize_item_version, json!({
-                    "scope": "The versions SharePoint still holds for this one list item, newest first.",
-                    "history": "Whether versions are kept, and how many, is a per-list setting: a short list does not mean the item was rarely edited.",
-                    "permissions": PERMISSIONS,
+                    "history": "Each list sets how many versions it keeps: few versions do not mean few edits.",
                 }))
             })
             .await?;
@@ -1311,21 +1320,14 @@ pub fn delta_page(data: &Value, allowed: &[String], phase: &str) -> Result<Value
         .iter()
         .filter(|item| item["change"] == "deleted")
         .count();
-    let traversal = match (next.is_some(), next_link.is_some(), delta_link.is_some()) {
-        (true, true, _) => {
-            "Graph offered a further page. Call again with next_link; until a page comes back \
-             complete, this is partial."
-        }
-        (true, false, _) => {
-            "Graph offered a further page and this server refused its continuation link, so \
-             this enumeration cannot be continued and is incomplete. Start it again."
-        }
-        (false, _, true) => "This was the last page. Keep delta_link to read what changes next.",
-        (false, _, false) => {
-            "This was the last page, but Graph's delta link was refused by this server, so no \
-             delta_link is offered; take a new baseline next time."
-        }
-    };
+    let mut coverage = json!({
+        "changes": "Each item is in its latest state and can appear twice: keep the last.",
+    });
+    if let Some(note) =
+        crate::teams::delta_note(next.is_some(), next_link.is_some(), delta_link.is_some())
+    {
+        coverage["traversal"] = json!(note);
+    }
     Ok(json!({
         "items": projected,
         "next_link": next_link,
@@ -1335,12 +1337,7 @@ pub fn delta_page(data: &Value, allowed: &[String], phase: &str) -> Result<Value
         "scanned_count": items.len(),
         "returned_count": projected.len(),
         "deleted_count": deleted,
-        "coverage": {
-            "scope": "Every item of this one list the signed-in user can see (a baseline), or the items changed since a delta link, each in its latest state.",
-            "traversal": traversal,
-            "changes": "Delta reports the latest state of each item, not every change; the same item can appear more than once, keep the last. `change: deleted` carries only the id.",
-            "permissions": PERMISSIONS,
-        },
+        "coverage": coverage,
     }))
 }
 
@@ -1354,17 +1351,11 @@ pub fn pages_response(
         allowed,
         summarize_page,
         json!({
-            "scope": if news_only {
-                "Site pages of this one site that are promoted as news posts, from the pages Graph returned on this request."
-            } else {
-                "Site pages of this one site, news posts included, that the signed-in user can see."
-            },
             "filter": if news_only {
                 "news_only: each page Graph returned was checked here for promotionKind newsPost; the others were read and counted in scanned_count, not returned."
             } else {
                 "none"
             },
-            "permissions": PERMISSIONS,
         }),
     )?;
     if news_only && let Some(items) = page.get_mut("items").and_then(Value::as_array_mut) {

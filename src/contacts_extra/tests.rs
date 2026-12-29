@@ -488,7 +488,7 @@ async fn a_delta_link_off_the_folder_route_is_never_handed_out() {
         page["coverage"]["traversal"]
             .as_str()
             .unwrap()
-            .contains("refused"),
+            .contains("no delta_link"),
         "{page}"
     );
     assert_eq!(graph.seen().len(), 1);

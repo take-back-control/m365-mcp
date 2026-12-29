@@ -61,11 +61,6 @@ const LISTS_PATH: &str = "/me/todo/lists";
 const MAX_NAME_CHARS: usize = 255;
 const MAX_URL_CHARS: usize = 2048;
 
-const COVERAGE_CHECKLIST: &str = "The checklist of one task in the signed-in user's own To Do.";
-const COVERAGE_LINKS: &str = "The linked resources of one task in the signed-in user's own To Do.";
-const COVERAGE_ATTACHMENTS: &str =
-    "The files attached to one task in the signed-in user's own To Do, without their bytes.";
-
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TaskItemsParams {
@@ -174,7 +169,6 @@ impl M365McpService {
             &params,
             "checklistItems",
             summarize_checklist_item,
-            COVERAGE_CHECKLIST,
         )
         .await
     }
@@ -204,7 +198,6 @@ impl M365McpService {
             &params,
             "linkedResources",
             summarize_linked_resource,
-            COVERAGE_LINKS,
         )
         .await
     }
@@ -444,7 +437,6 @@ impl M365McpService {
         params: &TaskItemsParams,
         collection: &str,
         project: fn(&Value) -> Value,
-        scope: &str,
     ) -> Result<rmcp::model::CallToolResult, ErrorData> {
         let list = teams::validated_id(&params.list_id, "list_id")?;
         let task = teams::validated_id(&params.task_id, "task_id")?;
@@ -457,7 +449,7 @@ impl M365McpService {
             route.clone(),
             route,
             project,
-            json!({ "scope": scope, "notCovered": "Anybody else's To Do." }),
+            json!({}),
         )
         .await
     }

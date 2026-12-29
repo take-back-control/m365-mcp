@@ -300,9 +300,7 @@ impl M365McpService {
                     advanced: false,
                     project: summarize_person,
                     coverage: json!({
-                        "scope": "The signed-in user's own relevant people, from /me/people only, ranked by Microsoft. On a delegate mount this is the signed-in actor's own list, never the principal's.",
-                        "notCovered": "Not a directory inventory: people the user has never worked or corresponded with are absent. No other user's relevant-people list is ever read.",
-                        "permissions": "Delegated People.Read, or People.Read.All.",
+                        "notCovered": "People the user never worked or corresponded with.",
                     }),
                     forbidden: "find_people needs the delegated People.Read or People.Read.All permission",
                 },
@@ -572,9 +570,7 @@ impl M365McpService {
                     advanced: true,
                     project: summarize_member,
                     coverage: json!({
-                        "scope": "The group's direct members, from /groups/<id>/members.",
-                        "notCovered": "Not transitive. Microsoft documents that v1.0 omits service principals from this list. A member of a type this token cannot read comes back with its id and kind only.",
-                        "permissions": "Delegated GroupMember.Read.All, or a consented superset.",
+                        "notCovered": "Members of nested groups, and service principals.",
                     }),
                     forbidden: "list_group_members needs the delegated GroupMember.Read.All permission; a group with hidden membership also needs Member.Read.Hidden, which this server does not request",
                 },
@@ -621,9 +617,8 @@ impl M365McpService {
                     advanced: true,
                     project: summarize_group,
                     coverage: json!({
-                        "scope": "Groups the signed-in user is a direct member of, from /me/memberOf cast to groups. On a delegate mount these are the signed-in actor's own groups.",
-                        "notCovered": "Directory roles and administrative units are left out, and so is membership through a nested group (not transitive).",
-                        "permissions": "Delegated User.Read, or GroupMember.Read.All.",
+                        "notCovered": "Directory roles, administrative units, and membership through a nested \
+                    group.",
                     }),
                     forbidden: "list_my_groups needs the delegated GroupMember.Read.All permission",
                 },
@@ -801,9 +796,7 @@ impl M365McpService {
                     advanced: false,
                     project: summarize_group_setting,
                     coverage: json!({
-                        "scope": "Tenant-wide group settings, from /groupSettings.",
-                        "notCovered": "Settings of one group (/groups/<id>/settings) are not read. A setting left at its template default may have no object here.",
-                        "permissions": "Delegated GroupSettings.Read.All and a directory role such as Directory Readers or Global Reader.",
+                        "notCovered": "Settings of a single group, and settings left at their default.",
                     }),
                     forbidden: "list_group_settings needs the delegated GroupSettings.Read.All permission and the signed-in user to hold a directory role such as Directory Readers or Global Reader",
                 },
@@ -954,8 +947,7 @@ impl M365McpService {
                     advanced: true,
                     project,
                     coverage: json!({
-                        "scope": format!("Directory search of {collection} on {}.", fields.join(", ")),
-                        "notCovered": "Microsoft's directory search index can trail a change by a short while. Only the fields named are searched.",
+                        "notCovered": "Changes of the last minutes.",
                     }),
                     forbidden,
                 },

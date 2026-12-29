@@ -104,15 +104,8 @@ const SELECT_ITEM: &str = "id,name,size,webUrl,createdDateTime,lastModifiedDateT
 lastModifiedBy,file,folder,package,root,parentReference,eTag,cTag,fileSystemInfo";
 const SELECT_VERSION: &str = "id,lastModifiedDateTime,lastModifiedBy,size";
 
-const PERMISSIONS_NOTE: &str = "Delegated Sites.Read.All in the tenant that issued the token, \
-     and SharePoint access for the signed-in user on each site. The first is a Graph \
-     permission consented in Entra; the second is a SharePoint grant owned by the site. A \
-     result is only what both allow.";
-
-const HISTORY_NOTE: &str = "Graph shows the current state of drives this user can open now. A \
-     file deleted before this traversal, a drive of an account that no longer exists, a site \
-     never shared with this user, and a file migrated into another drive under a new id are not \
-     here, and their absence is not evidence they never existed.";
+const HISTORY_NOTE: &str = "Only what this user can open now: a file that is missing here may \
+     have been deleted, moved to another drive, or never shared with this user.";
 
 /// Everything but RFC 3986's unreserved characters.
 const SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
@@ -396,11 +389,7 @@ pub fn subsites_response(site_id: &str, data: &Value) -> Result<Value, ErrorData
         &[subsites_path(&site_id)],
         summarize_site,
         json!({
-            "scope": "The direct subsites of this one site that the signed-in user can see.",
-            "notCovered": "Subsites further down: call again with each subsite's id. Each \
-                           subsite's libraries are sharepoint_list_drives.",
-            "history": HISTORY_NOTE,
-            "permissions": PERMISSIONS_NOTE,
+            "notCovered": "Subsites further down (call again with a subsite's id).",
         }),
     )
 }
@@ -806,24 +795,19 @@ pub fn delta_response(
         .filter(|item| item["change"] == "deleted")
         .count();
     let more = next.is_some();
-    let traversal = match (more, next_link.is_some(), delta_link.is_some()) {
-        (true, true, _) => {
-            "Graph offered a further page of this enumeration. Call again with next_link; until \
-             a page comes back complete, the inventory is partial."
-        }
-        (true, false, _) => {
-            "Graph offered a further page and this server refused its continuation link, so this \
-             enumeration cannot be continued and is incomplete. Start it again."
-        }
-        (false, _, true) => {
-            "This was the last page: the enumeration reached its end. Keep delta_link to read \
-             what changes next, or keep resumeSince to sync with `since` if the handle expires."
-        }
-        (false, _, false) => {
-            "This was the last page, but Graph's delta link was refused by this server, so no \
-             delta_link is offered. Sync later with `since` set to resumeSince."
-        }
-    };
+    let mut coverage = json!({
+        "changes": "Each item is in its latest state and can appear twice: keep the last. `deleted` includes a move to another drive, and may carry only the id.",
+        "paths": "No path is given: build it from parentId, or read one item with sharepoint_get_item.",
+        "history": HISTORY_NOTE,
+    });
+    if readable_only {
+        coverage["filter"] = json!(
+            "readable_only: folders, deletions and files sharepoint_read_file cannot return as text are in scanned_count but not in items, so this is not an inventory of the drive."
+        );
+    }
+    if let Some(note) = crate::teams::delta_note(more, next_link.is_some(), delta_link.is_some()) {
+        coverage["traversal"] = json!(note);
+    }
     Ok(json!({
         "items": projected,
         "next_link": next_link,
@@ -836,24 +820,7 @@ pub fn delta_response(
         "deleted_count": deleted,
         "readableOnly": readable_only,
         "driveId": drive_id,
-        "coverage": {
-            "scope": match state.phase {
-                DeltaPhase::Baseline => "Every item in this one drive that the signed-in user can see, as it is now. A baseline is the only full enumeration Graph guarantees: folder paging can miss items written during the walk.",
-                DeltaPhase::Incremental => "Items in this drive that changed since the delta link was issued, each in its latest state.",
-                DeltaPhase::Since => "Items in this drive that changed since the given time, each in its latest state. Graph supports a time token on OneDrive for Business and SharePoint only, and prefers a delta link when one is held.",
-            },
-            "traversal": traversal,
-            "filter": if readable_only {
-                "readable_only: items lists only present files sharepoint_read_file returns as text (text files, Word, Excel, PowerPoint, OpenDocument and PDF) within its size ceiling. Folders, deletions and every other file were read and counted in scanned_count but not returned, so this page is not an inventory of the drive."
-            } else {
-                "none: every item Graph returned is listed."
-            },
-            "changes": "Delta reports the latest state of each item, not every change: a file renamed twice appears once. The same item can appear more than once; keep the last occurrence. `change: deleted` means removed from this drive, which includes a move to another drive, where it reappears under a new id. A move inside the drive is the same id with a new parentId.",
-            "paths": "Delta returns no parent path, because renaming a folder does not re-report what is inside it. Track items by id and build paths from parentId, or read one item with sharepoint_get_item, which returns its path.",
-            "deletedNames": "OneDrive for Business omits the name of a deleted item, so a deletion may carry only its id.",
-            "history": HISTORY_NOTE,
-            "permissions": PERMISSIONS_NOTE,
-        },
+        "coverage": coverage,
     }))
 }
 
@@ -886,15 +853,8 @@ pub fn search_sites_response(data: &Value) -> Result<Value, ErrorData> {
         &[SITES_PATH.to_owned()],
         summarize_site,
         json!({
-            "scope": "Sites Graph's site search returned for this term in the tenant that issued \
-                      the token. Search is Graph's, not a listing of every site, and it only \
-                      returns sites the signed-in user can see.",
-            "notCovered": "Sites the search did not match. A site known by its address is found \
-                           with sharepoint_get_site; followed sites with \
-                           sharepoint_list_followed_sites. Document libraries are a separate \
-                           call: sharepoint_list_drives.",
-            "history": HISTORY_NOTE,
-            "permissions": PERMISSIONS_NOTE,
+            "notCovered": "Sites the search did not match: sharepoint_get_site finds one by its \
+                    address, sharepoint_list_followed_sites the followed ones.",
         }),
     )
 }
@@ -905,12 +865,8 @@ pub fn followed_sites_response(data: &Value) -> Result<Value, ErrorData> {
         &[FOLLOWED_SITES_PATH.to_owned()],
         summarize_site,
         json!({
-            "scope": "Sites the signed-in user follows in SharePoint.",
-            "notCovered": "Sites the user can open and does not follow. Microsoft documents that \
-                           this list can be out of sync with SharePoint's own following, so it \
-                           is a discovery source beside search, not a listing of every site.",
-            "history": HISTORY_NOTE,
-            "permissions": PERMISSIONS_NOTE,
+            "notCovered": "Sites the user can open but does not follow, and changes SharePoint has \
+                    not passed on yet.",
         }),
     )
 }
@@ -918,10 +874,7 @@ pub fn followed_sites_response(data: &Value) -> Result<Value, ErrorData> {
 pub fn site_response(site: &Value) -> Value {
     let mut site = summarize_site(site);
     site["coverage"] = json!({
-        "scope": "One site, found by its id or its address, which reaches a site that search \
-                  does not return.",
-        "notCovered": "Its libraries: call sharepoint_list_drives with this id.",
-        "permissions": PERMISSIONS_NOTE,
+        "notCovered": "Its libraries (sharepoint_list_drives).",
     });
     site
 }
@@ -933,11 +886,7 @@ pub fn list_drives_response(site_id: &str, data: &Value) -> Result<Value, ErrorD
         &[drives_path(&site_id)],
         summarize_drive,
         json!({
-            "scope": "Document libraries of this site that the signed-in user can see.",
-            "notCovered": "Lists that are not document libraries, and subsites \
-                           (sharepoint_list_subsites). Items are a separate call: sharepoint_list_items, or sharepoint_drive_delta for \
-                           the whole library.",
-            "permissions": PERMISSIONS_NOTE,
+            "notCovered": "Other lists, and subsites (sharepoint_list_subsites).",
         }),
     )
 }
@@ -945,12 +894,8 @@ pub fn list_drives_response(site_id: &str, data: &Value) -> Result<Value, ErrorD
 pub fn my_drive_response(drive: &Value) -> Value {
     let mut drive = summarize_drive(drive);
     drive["coverage"] = json!({
-        "scope": "The signed-in user's current OneDrive, in the tenant that issued the token.",
-        "notCovered": "A OneDrive of any other account, including one this person used before \
-                       or one in another tenant, and files shared with this user from other \
-                       drives: those live in their owners' drives. Enumerate this one with \
-                       sharepoint_drive_delta.",
-        "history": HISTORY_NOTE,
+        "notCovered": "Files others shared with this user, and a OneDrive of another account or \
+                    tenant.",
     });
     drive
 }
@@ -958,9 +903,7 @@ pub fn my_drive_response(drive: &Value) -> Value {
 pub fn drive_response(drive: &Value) -> Value {
     let mut drive = summarize_drive(drive);
     drive["coverage"] = json!({
-        "scope": "One drive, found by its id.",
-        "notCovered": "Its contents: enumerate them with sharepoint_drive_delta.",
-        "permissions": PERMISSIONS_NOTE,
+        "notCovered": "Its contents (sharepoint_drive_delta).",
     });
     drive
 }
@@ -979,12 +922,8 @@ pub fn list_items_response(
         &[children_path(&drive_id, folder_id.as_deref())],
         summarize_item,
         json!({
-            "scope": "The direct children of one folder (the library root when no folder_id is \
-                      given) that the signed-in user can see.",
-            "notCovered": "Nothing below this folder: a child folder is listed, not opened. For a \
-                           whole drive use sharepoint_drive_delta, which is the only enumeration \
-                           Graph guarantees not to miss an item written during the walk.",
-            "permissions": PERMISSIONS_NOTE,
+            "notCovered": "What is in the folders listed. sharepoint_drive_delta reads a whole \
+                    drive.",
         }),
     )
 }
@@ -997,15 +936,9 @@ pub fn versions_response(drive_id: &str, item_id: &str, data: &Value) -> Result<
         &[versions_path(&drive_id, &item_id)],
         summarize_version,
         json!({
-            "scope": "The versions Graph still holds for this one file, newest first, as \
-                      metadata only.",
-            "notCovered": "Versions removed by the library's retention or version limits, and \
-                           the content of any version: no tool here reads an earlier version's \
-                           bytes. OneDrive does not keep complete metadata for earlier \
-                           versions, so a field can be empty on an old one.",
+            "notCovered": "Versions the library has removed, and the content of earlier versions.",
             "history": "An empty or short list does not mean a file was never edited: whether a \
                         version is kept at all is a per-library setting.",
-            "permissions": PERMISSIONS_NOTE,
         }),
     )
 }
@@ -1018,12 +951,9 @@ pub fn search_drive_response(drive_id: &str, term: &str, data: &Value) -> Result
         &search_paths(&drive_id, &term),
         summarize_item,
         json!({
-            "scope": "Items in this one drive that Microsoft's search index matched for the term, \
-                      across names, metadata and content.",
-            "notCovered": "Anything the index has not caught up with or does not match. Search is \
-                           not an enumeration: not finding a file here says nothing about \
-                           whether it exists. Use sharepoint_drive_delta for an inventory.",
-            "permissions": PERMISSIONS_NOTE,
+            "notCovered": "What the search index has not caught up with: not finding a file here \
+                    does not mean it does not exist. sharepoint_drive_delta reads a whole \
+                    drive.",
         }),
     )
 }
@@ -1492,19 +1422,13 @@ pub fn reconcile_response(results: &[Value]) -> Value {
     json!({
         "items": results,
         "coverage": {
-            "method": "For each candidate and each drive: an exact lookup of `path` when given, \
-                       and one page of Microsoft's drive search for the name. Each item found is \
-                       compared by content hash, path, name, size and modification day.",
-            "confidence": "same-content (quickXorHash equal) > same-path > name-and-size > \
-                           name-only. Only the first two say the same file was found; the others \
-                           are leads.",
-            "notCovered": "Drives not named in drive_ids, items the search index has not caught \
-                           up with, and anything this user cannot open. `not-found-in-searched-\
-                           drives` is not evidence the file never existed: it may have been \
-                           deleted, kept in another account's drive, migrated under another \
-                           name, or never stored in this tenant at all.",
-            "history": HISTORY_NOTE,
-            "permissions": PERMISSIONS_NOTE,
+            "method": "Per candidate and drive: `path` looked up exactly when given, and one page \
+                       of the drive search for the name.",
+            "confidence": "same-content > same-path > name-and-size > name-only. Only the first two \
+                           say the same file was found.",
+            "notCovered": "Drives not named in drive_ids, and items the search index has not caught \
+                           up with. `not-found-in-searched-drives` does not mean the file never \
+                           existed: it may be deleted, renamed, or in another drive.",
         },
     })
 }
@@ -2631,7 +2555,7 @@ pub mod tests {
             drive["coverage"]["notCovered"]
                 .as_str()
                 .unwrap()
-                .contains("used before")
+                .contains("another account")
         );
         let requests = graph.graph_requests();
         assert_eq!(requests.len(), 1);
@@ -3217,7 +3141,7 @@ pub mod tests {
             versions["coverage"]["notCovered"]
                 .as_str()
                 .unwrap()
-                .contains("retention")
+                .contains("has removed")
         );
         assert!(graph.graph_requests()[0].starts_with(&format!(
             "/v1.0/drives/{DRIVE}/items/{ITEM}/versions?%24select="
@@ -3291,7 +3215,7 @@ pub mod tests {
             page["coverage"]["notCovered"]
                 .as_str()
                 .unwrap()
-                .contains("not an enumeration")
+                .contains("does not mean it does not exist")
         );
         assert!(
             graph.graph_requests()[0].starts_with(&format!(

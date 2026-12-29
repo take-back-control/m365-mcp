@@ -343,15 +343,7 @@ impl M365McpService {
         };
         let data = self.get_page(&ctx, &path, cursor.is_some()).await?;
         let decoded: Vec<String> = routes.iter().map(|(route, _)| route.clone()).collect();
-        let mut page = teams::unfiltered_page(
-            &data,
-            &decoded,
-            summarize_event,
-            json!({
-                "scope": "The occurrences and exceptions of this one series in the window, in Graph's own order.",
-                "notCovered": "Other events, and occurrences outside the window.",
-            }),
-        )?;
+        let mut page = teams::unfiltered_page(&data, &decoded, summarize_event, json!({}))?;
         page["window"] = json!({"start": start, "end": end});
         structured(provenance(
             self.hand_out(
@@ -1144,29 +1136,13 @@ fn delta_page(data: &Value, routes: &[String], phase: Phase) -> Result<Value, Er
         })
         .collect();
     let (next, more) = offered(data, "@odata.nextLink", routes)?;
-    let (delta, delta_offered) = offered(data, "@odata.deltaLink", routes)?;
-    let traversal = match (more, next.is_some(), delta.is_some()) {
-        (true, true, _) => {
-            "Graph offered a further page. Call again with next_link and the same start and end; \
-             until a page comes back complete, this is a partial view."
-        }
-        (true, false, _) => {
-            "Graph offered a further page and this server refused its link, so this traversal \
-             cannot be continued and is incomplete. Take a new baseline."
-        }
-        (false, _, true) => {
-            "This was the last page. Keep delta_link and call again later with it and the same \
-             start and end to read what changed since."
-        }
-        (false, _, false) if delta_offered => {
-            "This was the last page, but Graph's delta link was refused, so no delta_link is \
-             offered. Take a new baseline next time."
-        }
-        (false, _, false) => {
-            "This was the last page and Graph offered no delta link. Take a new baseline next \
-             time."
-        }
-    };
+    let (delta, _) = offered(data, "@odata.deltaLink", routes)?;
+    let mut coverage = json!({
+        "notCovered": "Other calendars. An event that moved out of the window is reported as deleted.",
+    });
+    if let Some(note) = crate::teams::delta_note(more, next.is_some(), delta.is_some()) {
+        coverage["traversal"] = json!(note);
+    }
     Ok(json!({
         "items": items,
         "next_link": next,
@@ -1174,11 +1150,7 @@ fn delta_page(data: &Value, routes: &[String], phase: Phase) -> Result<Value, Er
         "complete": !more,
         "phase": phase.as_str(),
         "returned_count": events.len(),
-        "coverage": {
-            "scope": "Events of the default calendar in the window. A baseline lists every event in it; an incremental page lists only what was added, changed or deleted since the delta_link was issued.",
-            "notCovered": "Other calendars. Each event's latest state only, not every edit. Graph also reports events that changed outside the window as deleted.",
-            "traversal": traversal,
-        },
+        "coverage": coverage,
     }))
 }
 

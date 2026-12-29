@@ -575,7 +575,7 @@ async fn an_unfollowable_or_expired_delta_says_take_a_new_baseline() {
         out["coverage"]["traversal"]
             .as_str()
             .unwrap()
-            .contains("refused"),
+            .contains("no delta_link"),
         "{out}"
     );
     let (_graph, session) = family_stub(

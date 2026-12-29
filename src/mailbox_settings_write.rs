@@ -205,21 +205,23 @@ pub fn one_of(raw: &str, known: &[&'static str], field: &str) -> Result<&'static
         })
 }
 
-/// Says that a reply switched on without a new text sends the old one.
+/// Says when outsiders get a reply too, and that a reply switched on without a
+/// new text sends the old one.
 fn kept_replies_note(params: &SetAutomaticRepliesParams, replies: &Value) -> Option<String> {
     if params.status.trim().eq_ignore_ascii_case("disabled") {
         return None;
     }
     let old = |field: &str| replies[field].as_str().is_some_and(|text| !text.is_empty());
     let mut notes = Vec::new();
-    if params.external_message.is_none()
-        && replies["externalAudience"] != json!("none")
-        && old("externalReply")
-    {
-        notes.push(
+    if replies["externalAudience"] != json!("none") && old("externalReply") {
+        notes.push(if params.external_message.is_none() {
             "senders outside the organisation receive the existing externalReply; pass \
-             external_message, or external_audience none, to change that",
-        );
+             external_message, or external_audience none, to change that"
+        } else if replies["externalAudience"] == json!("contactsOnly") {
+            "senders outside the organisation who are in your contacts receive externalReply"
+        } else {
+            "senders outside the organisation receive externalReply"
+        });
     }
     if params.internal_message.is_none() && old("internalReply") {
         notes.push(
@@ -537,7 +539,7 @@ mod tests {
             (
                 documented(),
                 json!({"external_message": "Away"}),
-                false,
+                true,
                 true,
             ),
             (nobody, json!({"internal_message": "Away"}), false, false),
