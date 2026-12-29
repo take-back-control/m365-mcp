@@ -366,7 +366,7 @@ reactions first pass the joined-team guard.
 | `get_presence` | Up to 50 people's presence, by object id (or UPN when the directory tools are on) | `POST /communications/getPresencesByUserId` |
 | `set_my_presence` | Available, Busy, DoNotDisturb, BeRightBack, Away or Offline, optional expiry (1–10080 min) | `POST /users/{own id}/presence/setUserPreferredPresence` |
 | `clear_my_presence` | Back to activity-based presence | `POST /users/{own id}/presence/clearUserPreferredPresence` |
-| `set_status_message` | Plain text, ≤280 chars, optional local expiry + zone | `POST /users/{own id}/presence/setStatusMessage` |
+| `set_status_message` | Plain text, ≤280 chars, optional expiry, in minutes or as local time + zone | `POST /users/{own id}/presence/setStatusMessage` |
 | `clear_status_message` | Sets an empty message (not documented as a clear) | same |
 
 Scopes: `Presence.Read.All`, `Presence.ReadWrite`. The
