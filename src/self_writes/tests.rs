@@ -398,9 +398,9 @@ async fn replies_and_forwards_act_on_the_callers_own_message() {
         seen[0].target,
         "/v1.0/me/messages/AAMk%2F1%3D?$select=from,replyTo,toRecipients,ccRecipients"
     );
-    assert_eq!(seen[1].target, "/v1.0/me/messages/AAMk%2F1%3D/reply");
-    assert_eq!(seen[1].json(), json!({"comment": "Thanks"}));
-    assert_eq!(seen[4].target, "/v1.0/me/messages/m2/replyAll");
+    assert_eq!(seen[2].target, "/v1.0/me/messages/AAMk%2F1%3D/reply");
+    assert_eq!(seen[2].json(), json!({"comment": "Thanks"}));
+    assert_eq!(seen[5].target, "/v1.0/me/messages/m2/replyAll");
     assert_eq!(seen[6].target, "/v1.0/me/messages/m3/forward");
     assert_eq!(
         seen[6].json(),
@@ -1325,8 +1325,8 @@ async fn a_reply_says_who_got_it() {
         let (graph, session) = family_stub(
             vec![
                 (200, message),
-                (202, Value::Null),
                 (200, json!({"mail": "box@example.com"})),
+                (202, Value::Null),
             ],
             None,
             Some(JORDAN),

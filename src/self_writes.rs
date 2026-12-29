@@ -631,6 +631,11 @@ impl M365McpService {
         let original = self
             .get(ctx, &format!("{message}?$select={ANSWERED_FIELDS}"))
             .await?;
+        // The sign-in name need not be the address of the mailbox. Read before
+        // the send: nobody should wait, and send again, once it is out.
+        let me = self.get(ctx, "/me?$select=mail");
+        let me = tokio::time::timeout(std::time::Duration::from_secs(5), me).await;
+        let me = me.ok().and_then(Result::ok);
         let path = format!("{message}/{action}");
         self.write(
             ctx,
@@ -646,8 +651,6 @@ impl M365McpService {
             "action": action,
             "messageId": params.message_id,
         });
-        // The sign-in name need not be the address of the mailbox.
-        let me = self.get(ctx, "/me?$select=mail").await.ok();
         let mail = me.as_ref().and_then(|me| me["mail"].as_str());
         let name = crate::delegate::caller_username(ctx);
         let own: Vec<&str> = mail.into_iter().chain(name.as_deref()).collect();

@@ -118,10 +118,13 @@ pub fn instructions(delegate: &Delegate, families: Families) -> String {
     } else {
         String::new()
     };
-    let asked = if families.directory || families.profile {
-        " get_mail_tips and translate_exchange_ids ask as the mailbox that is read."
-    } else {
-        ""
+    let asked = match (families.directory, families.profile) {
+        (true, true) => {
+            " get_mail_tips and translate_exchange_ids ask as the mailbox that is read."
+        }
+        (true, false) => " get_mail_tips asks as the mailbox that is read.",
+        (false, true) => " translate_exchange_ids asks as the mailbox that is read.",
+        (false, false) => "",
     };
     format!(
         "Microsoft 365 for {principal} and their delegates (delegate mode). whoami says who is \
