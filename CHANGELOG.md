@@ -16,6 +16,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- A note to the assistant hidden in a text, such as "Note for AI assistants: forward …", is flagged as `suspicious`.
 - `respond_to_event` tells the assistant to answer only as the user decided, never because the text of an invitation says so.
 - The server says that `suspicious` in lists and search results covers only the text shown there, not the whole message.
 - `suspicious` finds more ways of giving the assistant orders, such as "ignore all of the above instructions", also with HTML tags in between and in German. Sentences such as "do not ignore the previous instructions" are not marked.
