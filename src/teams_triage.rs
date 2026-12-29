@@ -39,7 +39,7 @@ use crate::delegate::{caller_username, refuse, write_error};
 use crate::family::Family;
 use crate::mcp::{M365McpService, binding, field, structured, tenant_from_ctx};
 use crate::teams::{
-    MessageContext, collection, summarize_teams_message, unfiltered_page, validated_cursor,
+    MessageContext, brief, collection, summarize_teams_message, unfiltered_page, validated_cursor,
     validated_id,
 };
 use crate::untrusted::Untrusted;
@@ -677,7 +677,7 @@ fn summarize_pinned(pinned: &Value, chat_id: &str) -> Value {
     let mut out = json!({
         "pinnedMessageId": field(pinned, "id"),
         "message": message.map_or(Value::Null, |message| {
-            summarize_teams_message(message, MessageContext::Chat { chat_id })
+            brief(summarize_teams_message(message, MessageContext::Chat { chat_id }))
         }),
     });
     out["suspicious"] = out["message"]

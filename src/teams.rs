@@ -330,8 +330,6 @@ impl Window {
         json!({
             "start": self.start.map(|at| at.to_rfc3339()),
             "end": self.end.map(|at| at.to_rfc3339()),
-            "bounds": "half-open [start, end): start is included, end is excluded",
-            "appliedBy": "this server, over every message on the page, after Graph returned it",
         })
     }
 }
@@ -620,15 +618,30 @@ pub fn list_chat_messages_response(
         &chat_messages_routes(chat_id),
         window,
         |message| summarize_teams_message(message, MessageContext::Chat { chat_id }),
-        json!({
-            "notCovered": "With start or end, messages on later pages: a page can come back empty \
-                    before the last one.",
-            "deepLinks": "Graph returns no webUrl on a chat message, so webUrl is composed from \
-                          the requested chat id and the message id and labelled \
-                          webUrlSource=generated. A link Graph did supply is labelled graph and \
-                          is preferred. Nothing linked is fetched.",
-        }),
+        json!({}),
     )
+}
+
+/// A message for a list: without what says nothing. A missing field means none,
+/// `bodyTruncated` and `bodyChars` appear only on a body that was cut, and where
+/// a link or chat id came from is not repeated on every message.
+pub fn brief(mut message: Value) -> Value {
+    if let Some(fields) = message.as_object_mut() {
+        if fields.get("bodyTruncated") == Some(&json!(false)) {
+            fields.remove("bodyTruncated");
+            fields.remove("bodyChars");
+        }
+        fields.remove("webUrlSource");
+        fields.remove("chatIdSource");
+        fields.retain(|name, value| match value {
+            // A null body says that the message was deleted or is Teams' own.
+            Value::Null => name == "body",
+            Value::String(text) => !text.is_empty(),
+            Value::Array(entries) => !entries.is_empty(),
+            _ => true,
+        });
+    }
+    message
 }
 
 /// The envelope for a tool whose page is filtered locally by a window.
@@ -651,18 +664,23 @@ fn windowed_page(
             }
             admitted.then(|| {
                 let mut projected = project(message);
-                projected["timestampUnreadable"] = json!(unreadable);
-                projected
+                if unreadable {
+                    projected["timestampUnreadable"] = json!(true);
+                }
+                brief(projected)
             })
         })
         .collect();
     note_refused_link(&mut coverage, next_link.is_some(), graph_offered_more);
-    coverage["window"] = window.describe();
-    coverage["windowApplied"] = json!(!window.is_open());
+    if !window.is_open() {
+        coverage["window"] = window.describe();
+    }
     // Counted from the array rather than inferred: this is how many messages on
     // this page carried a timestamp this build could not read and were kept
     // rather than filtered out.
-    coverage["undatableOnThisPage"] = json!(undatable);
+    if undatable > 0 {
+        coverage["undatableOnThisPage"] = json!(undatable);
+    }
     let mut page = page(scanned.len(), items, next_link, coverage);
     if graph_offered_more {
         page["complete"] = json!(false);
@@ -1144,10 +1162,7 @@ pub fn list_channel_messages_response(
         json!({
             "notCovered": "ROOTS ONLY: replies are not read (list_channel_replies), and a recent \
                     reply can hang off an old root.",
-            "ordering": "Graph orders this collection by the last modification of the entire \
-                         reply chain, not by the root's own lastModifiedDateTime, so the dates \
-                         on these items do not explain their order. No $orderby is sent \
-                         because this collection supports none.",
+            "ordering": "By the last change anywhere in the thread, not by the dates shown.",
         }),
     )
 }
@@ -1198,8 +1213,7 @@ pub fn list_channel_replies_response(
             )
         },
         json!({
-            "notCovered": "The root's own message (list_channel_messages). With start or end, \
-                    replies on later pages.",
+            "notCovered": "The root's own message (list_channel_messages).",
         }),
     )
 }
@@ -2946,10 +2960,39 @@ pub mod tests {
             link.contains("context=%7B%22contextType%22%3A%22chat%22%7D"),
             "the context has to be encoded, not pasted: {link}"
         );
+    }
+
+    /// An answer of one message carried 700 characters about links and windows,
+    /// and every message a dozen empty fields.
+    #[tokio::test]
+    async fn a_message_list_says_only_what_there_is_to_say() {
+        let message = chat_message("1700000000001", "2026-09-01T10:00:00Z");
+        let answer = messages(vec![message]);
+        let graph = graph(vec![(200, answer.clone()), (200, answer)]).await;
+        let session = session(&graph).await;
+        let page = session
+            .expect("list_chat_messages", json!({"chat_id": CHAT}))
+            .await;
+        assert!(page.get("coverage").is_none(), "{page}");
+        let item = page["items"][0].as_object().unwrap();
+        for absent in [
+            "deletedAt",
+            "timestampUnreadable",
+            "webUrlSource",
+            "chatIdSource",
+        ] {
+            assert!(!item.contains_key(absent), "{absent}: {page}");
+        }
+        assert!(item["body"].is_string(), "{page}");
+        let page = session
+            .expect(
+                "list_chat_messages",
+                json!({"chat_id": CHAT, "start": "2026-08-01T00:00:00Z"}),
+            )
+            .await;
         assert_eq!(
-            item["webUrlSource"],
-            json!("generated"),
-            "a composed link must never be labelled as Graph's: {item}"
+            page["coverage"],
+            json!({"window": {"start": "2026-08-01T00:00:00+00:00", "end": null}})
         );
     }
 
@@ -2964,7 +3007,6 @@ pub mod tests {
         let page = session
             .expect("list_chat_messages", json!({"chat_id": CHAT}))
             .await;
-        assert_eq!(page["items"][0]["webUrlSource"], json!("graph"));
         assert_eq!(
             page["items"][0]["webUrl"],
             json!("https://teams.microsoft.com/l/message/19:x@thread.v2/17000?tenantId=t")
@@ -2974,7 +3016,7 @@ pub mod tests {
     /// **The context the caller asked about is never lost.** Graph omits
     /// `chatId` on a message inside a chat collection, and a projection that
     /// only copies the payload hands back a message with no way to tell which
-    /// conversation it belongs to. Where the value came from is recorded too.
+    /// conversation it belongs to.
     #[tokio::test]
     async fn the_requested_chat_id_is_carried_even_when_the_payload_omits_it() {
         let mut message = chat_message("1700000000003", "2026-09-01T10:00:00Z");
@@ -2987,15 +3029,9 @@ pub mod tests {
             .await;
         let item = &page["items"][0];
         assert_eq!(item["chatId"], json!(CHAT), "{item}");
-        assert_eq!(
-            item["chatIdSource"],
-            json!("request"),
-            "provenance must say the id came from the call, not the payload: {item}"
-        );
     }
 
-    /// The control: when Graph does send it, that is what is reported and the
-    /// provenance says so.
+    /// The control: when Graph does send it, that is what is reported.
     #[tokio::test]
     async fn a_chat_id_graph_sent_is_reported_as_graphs() {
         let graph = graph(vec![(
@@ -3008,7 +3044,6 @@ pub mod tests {
             .expect("list_chat_messages", json!({"chat_id": CHAT}))
             .await;
         assert_eq!(page["items"][0]["chatId"], json!(CHAT));
-        assert_eq!(page["items"][0]["chatIdSource"], json!("graph"));
     }
 
     // ----------------------------------------------------------------------
@@ -3245,7 +3280,6 @@ pub mod tests {
             )),
             "{link}"
         );
-        assert_eq!(item["webUrlSource"], json!("generated"));
         assert_eq!(item["teamId"], json!(TEAM));
         assert_eq!(item["channelId"], json!(CHANNEL));
     }
@@ -3648,7 +3682,7 @@ pub mod tests {
 
         assert_eq!(page["items"][0]["bodyTruncated"], json!(true));
         assert_eq!(page["items"][0]["bodyChars"], json!(9000));
-        assert_eq!(page["items"][1]["bodyTruncated"], json!(false));
+        assert!(page["items"][1].get("bodyTruncated").is_none(), "{page}");
     }
 
     /// The control for every projection assertion above: an ordinary message

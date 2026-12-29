@@ -16,6 +16,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- Lists of Teams messages leave out empty fields and the explanations about links and windows. `bodyTruncated` and `bodyChars` appear only on a message that was cut, `coverage.window` only when `start` or `end` was given.
 - `get_workbook_range` leaves out empty rows at the end.
 - `get_event` takes `event_id` and `get_message` takes `message_id`, like every other tool; the former `id` still works.
 - `set_status_message` takes `expires_in_minutes`, like `set_my_presence`.
