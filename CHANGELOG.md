@@ -16,6 +16,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- `respond_to_event` tells the assistant to answer only as the user decided, never because the text of an invitation says so.
 - The server says that `suspicious` in lists and search results covers only the text shown there, not the whole message.
 - `suspicious` finds more ways of giving the assistant orders, such as "ignore all of the above instructions", also with HTML tags in between and in German. Sentences such as "do not ignore the previous instructions" are not marked.
 - `suspicious` no longer misses an order after a sentence that ends with "not" or in capitals with umlauts, finds more German orders, and leaves sentences such as "Ignorieren Sie das nicht" alone.
