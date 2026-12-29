@@ -6,6 +6,8 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
+- Messages say when they are flagged for follow-up and until when, also in the mail view.
+- `search_files` says whether a hit is a file or a folder, when Microsoft tells it.
 - The week in the calendar view shows the mark for suspicious events.
 - The calendar view marks events that are `suspicious`, as the mail view does.
 - `download_attachment` returns the text of a text file (UTF-8, UTF-16 or Windows-1252) or of a Word, Excel, PowerPoint, OpenDocument or PDF file with `as_text`.

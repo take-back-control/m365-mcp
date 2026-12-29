@@ -502,6 +502,10 @@ fn summarize_hit(hit: &Value, kind: Kind) -> Value {
             out["siteId"] = safe_id(resource.pointer("/parentReference/siteId"));
             out["driveId"] = safe_id(resource.pointer("/parentReference/driveId"));
             out["size"] = field(&resource, "size");
+            let kind = crate::sharepoint::item_kind(&resource);
+            if kind != "other" {
+                out["kind"] = json!(kind);
+            }
         }
     }
     out["linkRejected"] = json!(untrusted.link_rejected);

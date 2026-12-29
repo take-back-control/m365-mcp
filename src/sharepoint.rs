@@ -1088,7 +1088,7 @@ fn summarize_version(version: &Value) -> Value {
     })
 }
 
-fn item_kind(item: &Value) -> &'static str {
+pub fn item_kind(item: &Value) -> &'static str {
     if item.get("folder").is_some() {
         "folder"
     } else if item.get("package").is_some() {

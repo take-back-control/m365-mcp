@@ -3,7 +3,7 @@ const bare = (text) => /^<email:(\w+) trust="external">([\s\S]*)<\/email:\1>$/.e
 const person = (text) => { const m = /^(<email:name trust="external">[\s\S]*<\/email:name>)( <[^<>]*>)?$/.exec(text || ""); return m ? bare(m[1]) + (m[2] || "") : text || ""; };
 const message365 = (m) => ({
   id: m.id, subject: bare(m.subject), from: m.from ? [person(m.from)] : [], to: (m.to || []).map(person), cc: (m.cc || []).map(person),
-  received_at: m.received || m.sent, keywords: [m.isRead !== false && "$seen", m.importance === "high" && "$important"].filter(Boolean),
+  received_at: m.received || m.sent, keywords: [m.isRead !== false && "$seen", m.importance === "high" && "$important", m.flag?.status === "flagged" && "$flagged"].filter(Boolean),
   preview: bare(m.preview), body_text: m.body === undefined ? undefined : bare(m.body), body_truncated: m.bodyTruncated, has_attachment: m.hasAttachments, suspicious: m.suspicious,
 });
 const source = {
