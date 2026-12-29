@@ -2558,13 +2558,14 @@ impl ServerHandler for M365McpService {
     }
 }
 
-/// How paging works, said once for both modes and every family. It names no
+/// How lists work, said once for both modes and every family. It names no
 /// tool that pages: the schema of each one says so.
 pub const PAGING: &str = "Paging: a tool that takes `next_link` returns one page at a time. Until \
      `complete` is true, pass the `next_link` it returned back unchanged with the same arguments \
      (list_events: repeat the returned window.start/end). teams_digest returns a `cursors` map to \
      pass on the next digest instead. list_messages reads further back with `skip`. Every other \
-     tool returns one page and offers no cursor.";
+     tool returns one page and offers no cursor. In lists and search results `suspicious` covers \
+     only the text shown there; reading the message or event itself checks all of it.";
 
 /// What the switched-on opt-in families add, each in its own words, or
 /// nothing: the **one** place both server descriptions (the owner mount's

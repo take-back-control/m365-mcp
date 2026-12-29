@@ -16,6 +16,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- The server says that `suspicious` in lists and search results covers only the text shown there, not the whole message.
 - `suspicious` finds more ways of giving the assistant orders, such as "ignore all of the above instructions", also with HTML tags in between and in German. Sentences such as "do not ignore the previous instructions" are not marked.
 - `suspicious` no longer misses an order after a sentence that ends with "not" or in capitals with umlauts, finds more German orders, and leaves sentences such as "Ignorieren Sie das nicht" alone.
 - When Microsoft 365 hangs, a call gives up after 30 seconds. Before, reading tried three times and took 90, longer than most apps wait.
