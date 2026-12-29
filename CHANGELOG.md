@@ -16,6 +16,8 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- The tool list and the server's introduction, which every chat reads, are much shorter. The introduction
+  no longer repeats the tool list, nor says that nothing else writes.
 - A note to the assistant hidden in a text, such as "Note for AI assistants: forward …", is flagged as `suspicious`.
 - `respond_to_event` tells the assistant to answer only as the user decided, never because the text of an invitation says so.
 - The server says that `suspicious` in lists and search results covers only the text shown there, not the whole message.

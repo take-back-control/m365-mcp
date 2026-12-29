@@ -97,19 +97,6 @@ pub const MAX_RECONCILE_CANDIDATES: usize = 10;
 pub const MAX_RECONCILE_DRIVES: usize = 3;
 const RECONCILE_SEARCH_TOP: u32 = 25;
 
-/// The server-description sentence for the owner's deployment.
-pub const CAPABILITY: &str = " It also reads the signed-in user's own OneDrive and the \
-     SharePoint sites, document libraries and files that user can open, in this one tenant, \
-     and the sites' lists, list items, item versions and changes, and site pages and news with \
-     their text, and a file's preview link, thumbnails, view counts and sensitivity labels: \
-     every result says what it covers, and nothing reports an inventory as complete unless \
-     Graph's own traversal reached its end.";
-
-/// The same for a delegate deployment, which says whose access is used.
-pub const DELEGATE_CAPABILITY: &str = " The SharePoint and OneDrive tools always read with the \
-     signed-in user's own access: a delegate sees their own OneDrive and what has been shared \
-     with them, never the principal's OneDrive.";
-
 const SELECT_SITE: &str = "id,displayName,name,description,webUrl,createdDateTime,siteCollection";
 const SELECT_DRIVE: &str =
     "id,name,description,driveType,webUrl,createdDateTime,lastModifiedDateTime,owner";
@@ -1241,25 +1228,23 @@ fn is_mime_type(raw: &str) -> bool {
 // Reconciliation: does a file somebody expects exist in these drives?
 // ---------------------------------------------------------------------------
 
-/// One file somebody expects to find, as they remember it.
+/// One file somebody expects to find.
 #[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 pub struct Candidate {
-    /// The file name to look for, such as `Incorporation.pdf`. Compared with
-    /// each found item's name without regard to case.
+    /// File name, such as `Incorporation.pdf`. Case is ignored.
     pub name: String,
-    /// Where it is expected inside each drive, such as `/Company/2019/Incorporation.pdf`.
-    /// Looked up exactly, in addition to the search.
+    /// Expected path inside each drive, such as `/Company/2019/Incorporation.pdf`. Looked up
+    /// exactly.
     pub path: Option<String>,
     /// Expected size in bytes.
     pub size: Option<u64>,
-    /// Expected modification date, `YYYY-MM-DD` or RFC 3339. Compared by
-    /// calendar day (UTC) against both the drive's and the file system's date.
+    /// Expected modification date, `YYYY-MM-DD` or RFC 3339. Compared by UTC day with the drive's
+    /// and the file system's date.
     pub modified: Option<String>,
-    /// Expected `quickXorHash`, from an earlier inventory of another drive.
-    /// A match is the strongest evidence the same bytes were found.
+    /// Expected `quickXorHash`, from an earlier inventory. A match is the strongest evidence of the
+    /// same content.
     pub quick_xor_hash: Option<String>,
-    /// The URL it used to be at, kept in the result for the caller's records.
-    /// Not fetched: resolving an arbitrary link needs a write permission.
+    /// Its former URL, only repeated in the result. Not fetched.
     pub source_url: Option<String>,
 }
 

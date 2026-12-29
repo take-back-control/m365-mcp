@@ -33,8 +33,6 @@ use crate::untrusted::is_address;
 pub const FAMILY: Family = Family {
     name: "rooms",
     router: M365McpService::rooms_router,
-    capability: CAPABILITY,
-    delegate_capability: CAPABILITY,
     delegate_writes: &[],
     routed_reads: &[],
     own_reads: &[],
@@ -43,11 +41,6 @@ pub const FAMILY: Family = Family {
 };
 
 const TOOLS: &[&str] = &["list_room_lists", "list_rooms"];
-
-const CAPABILITY: &str = " Rooms: list_room_lists and list_rooms read the tenant's room lists \
-     and rooms (address, capacity, building, floor, accessibility and equipment), which every \
-     member of the organisation can see, never anybody's calendar; free/busy for a room is a \
-     calendar question.";
 
 const DEFAULT_TOP: u32 = 50;
 /// Graph's documented default page for rooms and room lists.
@@ -59,33 +52,32 @@ const FORBIDDEN: &str = "the places API needs the delegated Place.Read.All permi
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListRoomListsParams {
-    /// Room lists per page, 1 to 100. Defaults to 50. Fixed by the first page.
+    /// 1 to 100, default 50. Fixed by the first page.
     #[schemars(range(min = 1, max = MAX_TOP), extend("default" = DEFAULT_TOP))]
     pub top: Option<u32>,
-    /// The short `nl_…` handle a previous page of this same tool returned as
-    /// `next_link`, passed back unchanged. It lasts an hour.
+    /// The previous page's `next_link`, with the same other arguments.
     pub next_link: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListRoomsParams {
-    /// A room list's `emailAddress` from `list_room_lists`, to list only its
-    /// rooms. Omit it for every room in the tenant.
+    /// A room list's `emailAddress` from `list_room_lists`. Omit it for every room.
     pub room_list: Option<String>,
-    /// Rooms per page, 1 to 100. Defaults to 50. Fixed by the first page.
+    /// 1 to 100, default 50. Fixed by the first page.
     #[schemars(range(min = 1, max = MAX_TOP), extend("default" = DEFAULT_TOP))]
     pub top: Option<u32>,
-    /// The short `nl_…` handle a previous page of this same tool returned as
-    /// `next_link`, passed back unchanged with the same `room_list`. It lasts
-    /// an hour.
+    /// The previous page's `next_link`, same other arguments.
     pub next_link: Option<String>,
 }
 
 #[tool_router(router = rooms_router, vis = "pub")]
 impl M365McpService {
     #[tool(
-        description = "List the tenant's room lists (usually one per building), one page at a time: each one's name and `emailAddress`, which list_rooms takes as room_list. Reads the tenant directory with your own access, never anybody's calendar. Needs Place.Read.All, which requires admin consent. `complete` is false whenever Graph offered another page: pass `next_link` back to continue. Results are under `items`.",
+        description = "List the tenant's room lists (usually one per building); list_rooms takes the \
+            `emailAddress` as room_list. Reads the tenant directory. Needs Place.Read.All \
+            (admin consent). While `complete` is false, pass `next_link` back. Results are \
+            under `items`.",
         annotations(
             title = "List room lists",
             read_only_hint = true,
@@ -131,7 +123,10 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "List the tenant's rooms, or with `room_list` (a room list's emailAddress from list_room_lists) only that list's rooms, one page at a time: each room's name, `emailAddress` (what get_schedule and find_meeting_times take to check it is free), capacity, building, floor, accessibility, booking type, tags and equipment. Reads the tenant directory with your own access, never anybody's calendar. Needs Place.Read.All, which requires admin consent. `complete` is false whenever Graph offered another page: pass `next_link` back with the same room_list to continue. Results are under `items`.",
+        description = "List the tenant's rooms with capacity, building, floor and equipment. get_schedule \
+            and find_meeting_times take the `emailAddress` to check whether a room is free. \
+            Reads the tenant directory. Needs Place.Read.All (admin consent). While `complete` \
+            is false, pass `next_link` back. Results are under `items`.",
         annotations(
             title = "List rooms",
             read_only_hint = true,

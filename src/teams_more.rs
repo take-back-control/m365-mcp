@@ -48,8 +48,6 @@ use crate::untrusted::Untrusted;
 pub const FAMILY: Family = Family {
     name: "teams_write",
     router: M365McpService::teams_more_router,
-    capability: CAPABILITY,
-    delegate_capability: DELEGATE_CAPABILITY,
     delegate_writes: &[],
     routed_reads: &[],
     own_reads: &["get_message_hosted_content"],
@@ -62,21 +60,6 @@ pub const FAMILY: Family = Family {
     ],
     lookups: &[],
 };
-
-const CAPABILITY: &str = " Also with Teams writes: edit_chat_message, delete_chat_message and \
-     undelete_chat_message change only your own messages in your own chats, \
-     undelete_channel_message restores your own deleted channel message in a team you joined, \
-     rename_chat renames a group chat you are in, and get_message_hosted_content reads an image \
-     pasted into a chat or channel message; send_chat_message, send_channel_message and \
-     reply_to_channel_message can @mention people, which notifies them.";
-
-const DELEGATE_CAPABILITY: &str = " Also with Teams writes, as you, whoever is signed in: \
-     edit_chat_message, delete_chat_message and undelete_chat_message change only your own \
-     messages in your own chats, undelete_channel_message restores your own deleted channel \
-     message in a team you joined, rename_chat renames a group chat you are in, and \
-     get_message_hosted_content reads an image pasted into a chat or channel message; \
-     send_chat_message, send_channel_message and reply_to_channel_message can @mention people, \
-     which notifies them.";
 
 /// The largest inline image read. Microsoft documents no ceiling for hosted
 /// contents; this is a safety bound chosen here.
@@ -111,22 +94,22 @@ const CHECK_CHANNEL: &str = "Read the message with list_channel_messages or \
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditChatMessageParams {
-    /// A chat id from `list_chats`; you must be a member.
+    /// From `list_chats`; you must be a member.
     pub chat_id: String,
-    /// The message's id, from `list_chat_messages`. It must be yours.
+    /// From `list_chat_messages`; the message must be yours.
     pub message_id: String,
     /// The new text, replacing the whole body.
     pub content: String,
-    /// `text` (the default) or `html`.
+    /// `text` (default) or `html`.
     pub content_type: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChatMessageRefParams {
-    /// A chat id from `list_chats`; you must be a member.
+    /// From `list_chats`; you must be a member.
     pub chat_id: String,
-    /// The message's id, from `list_chat_messages`. It must be yours.
+    /// From `list_chat_messages`; the message must be yours.
     pub message_id: String,
 }
 
@@ -136,61 +119,60 @@ pub struct ChatMessageRefParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UndeleteChannelMessageParams {
-    /// A team id from `list_joined_teams`; the team must be one you joined.
+    /// From `list_joined_teams`; you must have joined the team.
     pub team_id: String,
-    /// A channel id from `list_channels`.
+    /// From `list_channels`.
     pub channel_id: String,
     /// The thread root's id, from `list_channel_messages`.
     pub message_id: String,
-    /// To restore a reply rather than the root: the reply's id.
+    /// Id of the reply to restore, instead of the root.
     pub reply_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenameChatParams {
-    /// A group chat id from `list_chats`; you must be a member.
+    /// Group chat id from `list_chats`; you must be a member.
     pub chat_id: String,
-    /// The new title: at most 250 characters, no `:`.
+    /// The new title, at most 250 characters, no `:`.
     pub topic: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HostedContentParams {
-    /// For an image in a chat message: the chat id from `list_chats`. Give
-    /// either this or `team_id` and `channel_id`.
+    /// For a chat message: from `list_chats`. Give this, or `team_id` and `channel_id`.
     pub chat_id: Option<String>,
-    /// For an image in a channel message: a team you joined.
+    /// For a channel message: a team you joined.
     pub team_id: Option<String>,
-    /// With `team_id`: the channel id from `list_channels`.
+    /// With `team_id`: from `list_channels`.
     pub channel_id: Option<String>,
     /// The message's id (the thread root's for a channel reply).
     pub message_id: String,
-    /// For an image in a channel reply: the reply's id.
+    /// For a channel reply: its id.
     pub reply_id: Option<String>,
     /// One of the message's `hostedContentIds`.
     pub hosted_content_id: String,
-    /// Which part, from 1; omit for the first. Each result says `nextPart`.
+    /// Which part, from 1. Defaults to the first.
     pub part: Option<u32>,
 }
 
-/// One person to @mention. The message text names where each mention goes
-/// with `{@0}`, `{@1}` and so on, by position in this list.
+/// One person to @mention.
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MentionParam {
-    /// The person's Entra object id (the `userId` `list_chat_members` or
-    /// `get_user` returns), a GUID.
+    /// The person's Entra object id (GUID): `userId` from `list_chat_members` or `get_user`.
     pub user_id: String,
-    /// The text shown for the mention, usually their display name.
+    /// The text shown, usually their display name.
     pub display_name: String,
 }
 
 #[tool_router(router = teams_more_writes, vis = "pub")]
 impl M365McpService {
     #[tool(
-        description = "Replace the text of one of your own messages in a Teams chat you are in. The message is read first and refused unless you wrote it; a deleted message is refused too. Everybody in the chat sees the edit. Sent once; if the outcome is reported unknown, read the chat before editing again.",
+        description = "Replace the text of one of your own messages in a Teams chat you are in. Refused \
+            for messages others wrote and deleted messages. Everybody in the chat sees the \
+            edit. If the outcome is unknown, read the chat before editing again.",
         annotations(
             title = "Edit chat message",
             read_only_hint = false,
@@ -226,7 +208,9 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "Delete one of your own messages in a Teams chat you are in (Graph's softDelete: it shows as deleted and undelete_chat_message can restore it). The message is read first and refused unless you wrote it; an already deleted message is refused. Sent once.",
+        description = "Delete one of your own messages in a Teams chat; it then shows as deleted, and \
+            undelete_chat_message can restore it. Refused if you did not write it or it is \
+            already deleted.",
         annotations(
             title = "Delete chat message",
             read_only_hint = false,
@@ -259,7 +243,8 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "Restore one of your own deleted messages in a Teams chat you are in (Graph's undoSoftDelete). The message is read first and refused unless it is deleted and you wrote it. Sent once.",
+        description = "Restore a deleted message of your own in a Teams chat you are in. Refused unless \
+            it is deleted and you wrote it.",
         annotations(
             title = "Undelete chat message",
             read_only_hint = false,
@@ -292,7 +277,9 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "Restore one of your own deleted messages, a thread root or, with `reply_id`, a reply, in a channel of a team you have joined (Graph's undoSoftDelete). The message is read first and refused unless it is deleted and you wrote it. Refused, before anything is read, for a team that is not in your own /me/joinedTeams. Sent once.",
+        description = "Restore a deleted message or reply of your own in a channel of a team you have \
+            joined. Refused for other teams, and unless the message is deleted and you wrote \
+            it.",
         annotations(
             title = "Undelete channel message",
             read_only_hint = false,
@@ -333,7 +320,8 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "Rename a Teams group chat you are in: at most 250 characters, no `:`. The chat is read first; a one-on-one or meeting chat is refused, since Graph takes a topic only for a group chat. Every member sees the new name. Sent once.",
+        description = "Rename a Teams group chat you are in, for every member. A one-on-one or meeting \
+            chat is refused.",
         annotations(
             title = "Rename chat",
             read_only_hint = false,
@@ -374,7 +362,10 @@ impl M365McpService {
 #[tool_router(router = teams_more_reads, vis = "pub")]
 impl M365McpService {
     #[tool(
-        description = "Read an image (or other hosted content) pasted into a Teams chat or channel message: give `chat_id`, or `team_id` and `channel_id` (a team you joined), the `message_id` (and `reply_id` for a channel reply) and a `hosted_content_id` from the message's `hostedContentIds`. The bytes come back in an embedded resource (a client such as Hermes saves it as a file and gives you its path), never in text, in parts of at most 512 KiB: when `parts` is 1 that resource is the image; otherwise call again with `part` set to `nextPart` until it is null, concatenate the parts in order and check `sha256`. Refuses content over 8 MiB.",
+        description = "Read an image (or other hosted content) pasted into a Teams chat or channel \
+            message. The bytes come in an embedded resource, in parts of at most 512 KiB: when \
+            `parts` is above 1, call again with `part` set to `nextPart` until it is null, \
+            concatenate in order and check `sha256`. Refuses content over 8 MiB.",
         annotations(
             title = "Get message hosted content",
             read_only_hint = true,

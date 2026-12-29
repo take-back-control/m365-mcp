@@ -257,7 +257,6 @@ fn the_descriptions_say_whose_mailbox_the_opened_tools_write() {
         .get_info()
         .instructions
         .unwrap_or_default();
-    assert!(owner.contains("act on your own calendar"), "{owner}");
     assert!(!owner.contains("Every tool is read-only"), "{owner}");
     let delegate = M365McpService::new(GraphClient::with_base_url("http://127.0.0.1:1/v1.0"))
         .with_delegate(Some(shared_endpoint()))
@@ -267,7 +266,7 @@ fn the_descriptions_say_whose_mailbox_the_opened_tools_write() {
         .unwrap_or_default();
     assert!(
         delegate.contains(&format!(
-            "{JORDAN} signed in may also use the draft and event tools"
+            "{JORDAN} signed in may use the draft and event tools too"
         )),
         "{delegate}"
     );
@@ -276,7 +275,7 @@ fn the_descriptions_say_whose_mailbox_the_opened_tools_write() {
         .get_info()
         .instructions
         .unwrap_or_default();
-    assert!(!without.contains("may also use the draft"), "{without}");
+    assert!(!without.contains("may use the draft"), "{without}");
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,4 @@
-//! The table most opt-in families register in, so the router, both server
-//! descriptions and the routing test read **one** declaration per module.
+//! The table most opt-in families register in, so the router and the routing test read **one** declaration per module.
 //!
 //! A module declares `pub const FAMILY: Family` and nothing else outside
 //! itself. Six families (contacts, To Do, Teams writes,
@@ -12,7 +11,7 @@ use rmcp::handler::server::router::tool::ToolRouter;
 use crate::config::Families;
 use crate::mcp::M365McpService;
 
-/// One family's tools, by routing class, and its description.
+/// One family's tools, by routing class.
 ///
 /// The classes are the ones `every_tool_on_the_shared_endpoint_is_classified_for_routing`
 /// enforces: every tool the router carries is in exactly one, and only the
@@ -24,10 +23,6 @@ pub struct Family {
     pub name: &'static str,
     /// The tools, all of them.
     pub router: fn() -> ToolRouter<M365McpService>,
-    /// Appended to the owner mount's description while on.
-    pub capability: &'static str,
-    /// Appended to a delegate mount's description while on.
-    pub delegate_capability: &'static str,
     /// Writes through `writing_for`: The principal's, by a configured actor
     /// only, on a delegate mount; `/me` on an owner mount.
     pub delegate_writes: &'static [&'static str],
