@@ -118,7 +118,7 @@ impl M365McpService {
             &routes,
             summarize_list,
             json!({
-                "notCovered": "Planner tasks.",
+                "notCovered": "Planner tasks (list_my_planner_tasks).",
             }),
         )?;
         structured(self.hand_out(page, traversal))

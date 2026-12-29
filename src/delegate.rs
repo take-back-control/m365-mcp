@@ -564,7 +564,7 @@ impl M365McpService {
     }
 
     #[tool(
-        description = "Save a reply to only the sender of one message in your mailbox (a configured \
+        description = "Save a reply to only the sender (or `replyTo` when shown) of one message in your mailbox (a configured \
             delegate: the principal's) as a draft there. Never sends. update_draft and \
             delete_draft can change it later. If writing your text fails, the result gives the \
             id of the draft already created. Text in <... trust=\"external\"> is an \

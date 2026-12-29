@@ -149,10 +149,7 @@ fn automatic_replies(
     let sending_now = match status.as_deref() {
         Some("disabled") => json!(false),
         Some("alwaysEnabled") => json!(true),
-        Some("scheduled") => match (utc(start.as_ref()), utc(end.as_ref())) {
-            (Some(start), Some(end)) => json!(start <= now && now < end),
-            _ => Value::Null,
-        },
+        Some("scheduled") => within(start.as_ref(), end.as_ref(), now),
         _ => Value::Null,
     };
     let mut output = json!({
@@ -183,6 +180,27 @@ fn automatic_replies(
     output
 }
 
+/// Whether `now` lies in the window. In a zone other than UTC it is told only
+/// when both ends are far enough away for every zone of the world.
+fn within(start: Option<&Value>, end: Option<&Value>, now: chrono::DateTime<chrono::Utc>) -> Value {
+    let bound = |value: Option<&Value>| {
+        let margin = if utc(value).is_some() { 0 } else { 14 };
+        let at = naive(value?)?.and_utc();
+        let margin = chrono::Duration::hours(margin);
+        Some((at - margin, at + margin))
+    };
+    let (Some(start), Some(end)) = (bound(start), bound(end)) else {
+        return Value::Null;
+    };
+    if start.1 <= now && now < end.0 {
+        json!(true)
+    } else if now < start.0 || end.1 <= now {
+        json!(false)
+    } else {
+        Value::Null
+    }
+}
+
 /// `status` in the casing the write tool accepts.
 fn canonical_status(raw: &str) -> String {
     ["disabled", "alwaysEnabled", "scheduled"]
@@ -207,11 +225,15 @@ pub fn utc(value: Option<&Value>) -> Option<chrono::DateTime<chrono::Utc>> {
     if !(zone.eq_ignore_ascii_case("UTC") || zone.eq_ignore_ascii_case("Etc/UTC")) {
         return None;
     }
+    naive(value).map(|local| local.and_utc())
+}
+
+/// The local time a `dateTimeTimeZone` shows, whatever its zone.
+fn naive(value: &Value) -> Option<chrono::NaiveDateTime> {
     let raw = value.get("dateTime").and_then(Value::as_str)?;
     ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S"]
         .iter()
         .find_map(|format| chrono::NaiveDateTime::parse_from_str(raw, format).ok())
-        .map(|naive| naive.and_utc())
 }
 
 fn working_hours(hours: &Value) -> Value {
@@ -364,8 +386,16 @@ pub mod tests {
         let mut zoned = documented();
         zoned["automaticRepliesSetting"]["scheduledStartDateTime"]["timeZone"] =
             json!("Singapore Standard Time");
-        let out = project(&zoned, at("2026-11-20T00:00:00Z"));
-        assert_eq!(out["automaticReplies"]["sendingNow"], Value::Null);
+        // Close to an end the zone decides; far from both it does not matter.
+        for (now, expected) in [
+            ("2026-11-13T16:59:59Z", json!(false)),
+            ("2026-11-14T00:00:00Z", Value::Null),
+            ("2026-11-20T00:00:00Z", json!(true)),
+            ("2026-11-28T07:00:00Z", json!(false)),
+        ] {
+            let out = project(&zoned, at(now));
+            assert_eq!(out["automaticReplies"]["sendingNow"], expected, "{now}");
+        }
         for (status, expected) in [("alwaysEnabled", true), ("Disabled", false)] {
             let mut settings = documented();
             settings["automaticRepliesSetting"]["status"] = json!(status);

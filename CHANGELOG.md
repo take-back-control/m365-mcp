@@ -16,6 +16,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- `sendingNow` of the automatic replies is told in every time zone when the start and end are far enough away; before, it was unknown outside UTC.
 - Every list says in `coverage` only what it leaves out and what to call instead. Before, each page repeated about 500 characters: what the tool reads, what `complete` means and which Entra permissions it uses.
 - `reply_to_message` and `reply_all_to_message` say who the reply went to (`to`, `cc`). They read the message first, so a wrong id fails before anything is sent.
 - `set_automatic_replies` says when people outside the organisation get a reply too.

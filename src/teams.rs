@@ -1012,7 +1012,7 @@ pub fn list_joined_teams_response(data: &Value) -> Result<Value, ErrorData> {
         &joined_teams_routes(),
         summarize_team,
         json!({
-            "notCovered": "Teams reached only through a shared channel.",
+            "notCovered": "Teams reached only through a shared channel (list_associated_teams).",
         }),
     )
 }
