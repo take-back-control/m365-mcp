@@ -50,6 +50,8 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
+- The calendar view shows the whole day asked for when `time_zone` names another zone than the reader's.
+- More notes to AI assistants are found, such as "AI language models" and "KI-Assistenten, die das lesen".
 - A note to an AI that only looks like one, such as "Notes for language: …", is no longer marked as suspicious.
 - The calendar view places events that `list_events` gives in a time zone. Before, they all stood under "Time unclear".
 - `reply_to_message` and `reply_all_to_message` recognise the user by the address of the mailbox too, not only by the sign-in name.

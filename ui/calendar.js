@@ -1,14 +1,6 @@
 /** The text without the marker that tells the model it comes from outside. */
 const bare = (text) => /^<email:(\w+) trust="external">([\s\S]*)<\/email:\1>$/.exec(text || "")?.[2] ?? text ?? "";
 const person = (text) => { const m = /^(<email:name trust="external">[\s\S]*<\/email:name>)( <[^<>]*>)?$/.exec(text || ""); return m ? bare(m[1]) + (m[2] || "") : text || ""; };
-/** The moment at which clocks in the zone show this time; the text itself for a zone the browser does not know. */
-function zoned(text, timeZone) {
-  try {
-    const wall = Date.parse(text.slice(0, 19) + "Z"), format = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "medium" });
-    const ahead = (at) => Date.parse(format.format(at).replace(" ", "T") + "Z") - at;
-    return new Date(wall - ahead(wall - ahead(wall))).toISOString();
-  } catch { return text; }
-}
 /** Graph gives a time and, apart from it, a zone. */
 const time365 = (value, allDay) => { const text = value?.dateTime || ""; return allDay ? text.slice(0, 10) : /^(UTC|Etc\/(UTC|GMT))$/i.test(value?.timeZone || "") ? text.replace(/(\.\d{3})\d*$/, "$1") + "Z" : value?.timeZone ? zoned(text, value.timeZone) : text; };
 const event365 = (e) => ({
@@ -38,9 +30,19 @@ function minutes(date) {
   const get = (type) => Number(parts.find((p) => p.type === type).value);
   return get("hour") * 60 + get("minute");
 }
-/** The first and last day that were asked for, when the request names them. */
+/** The moment at which clocks in the zone show this time; the text itself for a zone the browser does not know. */
+function zoned(text, timeZone) {
+  try {
+    const wall = Date.parse(text.slice(0, 19) + "Z"), format = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "medium" });
+    const ahead = (at) => Date.parse(format.format(at).replace(" ", "T") + "Z") - at;
+    return new Date(wall - ahead(wall - ahead(wall))).toISOString();
+  } catch { return text; }
+}
+/** The first and last day that were asked for, when the request names them, in the zone of the reader. */
 function asked() {
   const at = (text, back) => {
+    const named = state.args.time_zone?.trim();
+    if (named && /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d)?)?$/.test(text || "")) text = zoned((text + (isDay(text) ? "T00:00:00" : ":00")).slice(0, 19), named);
     if (isDay(text)) return addDays(text, -back);
     const date = new Date(text || NaN);
     return isNaN(date) ? null : keyOf(new Date(date - back));
