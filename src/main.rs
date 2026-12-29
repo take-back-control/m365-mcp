@@ -71,7 +71,7 @@ mod tool_hints_tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
@@ -129,6 +129,9 @@ fn check_config() -> Result<()> {
     .with_tool_access(&cfg.tool_access)?;
     let tools = service.advertised_tools();
     println!("Settings are valid.");
+    for name in config::unknown_settings() {
+        println!("Unknown setting, ignored: {name}");
+    }
     println!("Address:    {}", cfg.mcp_resource);
     println!("Directory:  {}", cfg.tenant_id);
     println!(
@@ -156,7 +159,7 @@ async fn run() -> Result<()> {
     let cfg = Config::from_env()?;
     let bind_addr = cfg.bind_addr;
     let app = build_app(cfg.clone())?;
-    let listener = TcpListener::bind(bind_addr).await?;
+    let listener = listen(bind_addr, "M365_MCP_BIND_ADDR").await?;
     info!(
         %bind_addr,
         resource = %cfg.mcp_resource,
@@ -170,6 +173,13 @@ async fn run() -> Result<()> {
         );
     }
     serve(listener, app).await
+}
+
+/// Opens the port. The error names the address and the setting it comes from.
+async fn listen(address: std::net::SocketAddr, setting: &str) -> Result<TcpListener> {
+    TcpListener::bind(address)
+        .await
+        .with_context(|| format!("cannot listen on {address} ({setting})"))
 }
 
 /// Serves until SIGTERM or SIGINT, then lets running requests finish for up
@@ -586,7 +596,7 @@ fn init_tracing() {
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_FILTER));
     let registry = tracing_subscriber::registry().with(filter);
-    if std::env::var("M365_MCP_LOG_FORMAT").as_deref() == Ok("json") {
+    if std::env::var(config::ENV_LOG_FORMAT).as_deref() == Ok("json") {
         registry.with(fmt::layer().json()).init();
     } else {
         registry.with(fmt::layer().compact()).init();
@@ -620,6 +630,14 @@ mod tests {
     /// transport tests build their own service, so without this a factory that
     /// dropped `with_delegate` would leave them green and production listing
     /// no write tool, with the delegate's reads landing on her own `/me`.
+    #[tokio::test]
+    async fn a_taken_port_is_named_with_its_setting() {
+        let taken = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = taken.local_addr().unwrap();
+        let error = listen(address, "SETTING").await.unwrap_err().to_string();
+        assert_eq!(error, format!("cannot listen on {address} (SETTING)"));
+    }
+
     #[test]
     fn the_factory_gives_every_session_the_delegate_and_its_tools() {
         let lena = vec!["lena.example@example.net".to_owned()];

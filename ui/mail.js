@@ -46,7 +46,7 @@ function message(mail) {
     h("div", { class: "text" }, body(mail.body_text), !bare(mail.body_text).trim() && h("p", { class: "muted" }, "This message has no text.")),
     mail.body_truncated && h("p", { class: "muted" }, "The message is longer than shown here."),
     !mail.attachments && mail.has_attachment && h("p", { class: "muted" }, "This message has attachments."),
-    mail.attachments?.length > 0 && h("div", { class: "files", "aria-label": "Attachments" }, mail.attachments.map((a) => h("span", {}, (a.name || "Unnamed file") + (a.size ? ", " + size(a.size) : "")))));
+    mail.attachments?.length > 0 && h("div", { class: "files", role: "group", "aria-label": "Attachments" }, mail.attachments.map((a) => h("span", {}, (a.name || "Unnamed file") + (a.size ? ", " + size(a.size) : "")))));
 }
 async function toggle(mail) {
   if (state.open === mail.id) { state.open = null; return draw(mail.id); }

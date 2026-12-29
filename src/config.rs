@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use url::Url;
 
 use crate::oauth_redirect::{self, DEFAULT_REDIRECT_URIS};
-use crate::tool_access::ToolAccess;
+use crate::tool_access::{self, ToolAccess};
 
 pub const SERVER_NAME: &str = "m365-mcp";
 pub const DEFAULT_RESOURCE_URL: &str = "http://127.0.0.1:3000";
@@ -576,6 +576,89 @@ const ENV_ALLOWED_HOSTS: &str = "M365_MCP_ALLOWED_HOSTS";
 const ENV_ALLOWED_ORIGINS: &str = "M365_MCP_ALLOWED_ORIGINS";
 const ENV_RATE_LIMIT_BURST: &str = "M365_MCP_RATE_LIMIT_OAUTH_BURST";
 const ENV_RATE_LIMIT_REPLENISH: &str = "M365_MCP_RATE_LIMIT_OAUTH_REPLENISH_SECS";
+
+/// What every setting of this server starts with.
+const PREFIX: &str = "M365_MCP_";
+pub const ENV_LOG_FORMAT: &str = "M365_MCP_LOG_FORMAT";
+
+/// Every setting under [`PREFIX`], to find misspelled ones.
+const KNOWN: &[&str] = &[
+    ENV_SHAREPOINT,
+    ENV_EVENT_RESPONSES,
+    ENV_CONTACTS,
+    ENV_TASKS,
+    ENV_TEAMS_WRITE,
+    ENV_MEETINGS,
+    ENV_DIRECTORY,
+    ENV_MAILBOX_SETTINGS,
+    ENV_SCHEDULING,
+    ENV_ROOMS,
+    ENV_MAIL_TRIAGE,
+    ENV_SEARCH,
+    ENV_PRESENCE,
+    ENV_FILES_WRITE,
+    ENV_SHAREPOINT_WRITE,
+    ENV_PLANNER,
+    ENV_ONENOTE,
+    ENV_SELF_WRITES,
+    ENV_PROFILE,
+    ENV_GUEST_TENANTS,
+    ENV_STATE_DIR,
+    ENV_DELEGATE_FOR,
+    ENV_DELEGATE_ACTORS,
+    ENV_RESOURCE_URL,
+    ENV_CLIENT_ID,
+    ENV_CLIENT_SECRET,
+    ENV_TENANT_ID,
+    ENV_BIND_ADDR,
+    ENV_DCR_CLIENT_ID,
+    ENV_ALLOWED_SUBJECTS,
+    ENV_ALLOWED_HOSTS,
+    ENV_ALLOWED_ORIGINS,
+    ENV_RATE_LIMIT_BURST,
+    ENV_RATE_LIMIT_REPLENISH,
+    ENV_LOG_FORMAT,
+    oauth_redirect::ENV_OAUTH_REDIRECT_URIS,
+    tool_access::ENV_READ_ONLY,
+    tool_access::ENV_TOOLS,
+    tool_access::ENV_DISABLED_TOOLS,
+];
+
+/// The names of the variables under [`PREFIX`] that are no setting, sorted.
+pub fn unknown_settings() -> Vec<String> {
+    let mut unknown: Vec<String> = std::env::vars_os()
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(PREFIX) && !KNOWN.contains(&name.as_str()))
+        .collect();
+    without_service_links(PREFIX, &mut unknown);
+    unknown.sort_unstable();
+    unknown
+}
+
+/// Kubernetes sets `…SERVICE_HOST`, `…PORT` and more by itself where a Service
+/// has the name of this server.
+fn without_service_links(prefix: &str, names: &mut Vec<String>) {
+    if names.contains(&format!("{prefix}SERVICE_HOST")) {
+        names.retain(|name| {
+            let rest = &name[prefix.len()..];
+            !rest.starts_with("SERVICE_") && !rest.starts_with("PORT")
+        });
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn what_kubernetes_adds_is_not_called_unknown() {
+    let left = |names: &[&str]| {
+        let mut names = names.iter().map(|name| format!("X_{name}")).collect();
+        without_service_links("X_", &mut names);
+        names
+    };
+    let added = ["SERVICE_HOST", "SERVICE_PORT_HTTP", "PORT", "PORT_80_TCP"];
+    assert!(left(&added).is_empty());
+    assert_eq!(left(&["SERVICE_HOST", "READONLY"]), ["X_READONLY"]);
+    assert_eq!(left(&["PORT"]), ["X_PORT"]);
+}
 
 /// Sign-ins here are a handful a day, so a burst of 60 refilling once a second
 /// is never reached by real use. Tunable without a rebuild because the right
@@ -1406,5 +1489,19 @@ mod tests {
             .collect();
         in_readme.sort_unstable();
         assert_eq!(in_code, in_readme);
+    }
+
+    #[test]
+    fn every_setting_in_the_example_file_is_known() {
+        let mut example: Vec<&str> = include_str!("../.env.example")
+            .lines()
+            .filter_map(|line| line.trim_start_matches("# ").split_once('='))
+            .map(|(name, _)| name)
+            .filter(|name| name.starts_with(PREFIX))
+            .collect();
+        example.sort_unstable();
+        let mut known = KNOWN.to_vec();
+        known.sort_unstable();
+        assert_eq!(example, known);
     }
 }

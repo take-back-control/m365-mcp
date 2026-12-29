@@ -335,7 +335,10 @@ docker run --rm --platform linux/amd64 -p 3000:3000 --env-file .env ghcr.io/take
 
 The image is built for `linux/amd64`. On an ARM machine (Apple Silicon,
 Raspberry Pi) this needs a Docker that can emulate it, or
-build your own with `docker build -t m365-mcp .`.
+build your own with
+`docker build -t m365-mcp https://github.com/take-back-control/m365-mcp.git`.
+Then use the command above without `--platform linux/amd64` and with `m365-mcp`
+as the image name.
 
 Then add `https://<your-host>/mcp` as a remote MCP server in your client.
 
@@ -384,7 +387,7 @@ wrote). Requested scopes are in `config.rs` (`*_SCOPES`); see
 | `M365_MCP_RESOURCE_URL` | yes, in practice | `http://127.0.0.1:3000` | Public origin of this server, no path. `/mcp` and `/oauth/callback` derive from it. |
 | `M365_MCP_CLIENT_SECRET` | no | — | Only for a confidential Web registration. |
 | `M365_MCP_DCR_CLIENT_ID` | no | `M365_MCP_CLIENT_ID` | Client id the `/register` shim hands out. |
-| `M365_MCP_ALLOWED_SUBJECTS` | no | everyone in the tenant | Comma-separated people allowed to use the server: user principal name, email address or subject id. |
+| `M365_MCP_ALLOWED_SUBJECTS` | with delegate mode | everyone in the tenant | Comma-separated people allowed to use the server: user principal name, email address or subject id. Delegate mode needs it, and every address in `M365_MCP_DELEGATE_ACTORS` must be on it. |
 | `M365_MCP_READ_ONLY` | no | `false` | `true` offers only the tools that change nothing. Sign-in still asks for the permissions of the families that are on. |
 | `M365_MCP_TOOLS` | no | all | Comma-separated tools to offer; `*` stands for any text, as in `list_*`. |
 | `M365_MCP_DISABLED_TOOLS` | no | none | Comma-separated tools to switch off, also with `*`. Wins over the two settings above. A name that no family has stops startup. |

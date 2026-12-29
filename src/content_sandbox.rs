@@ -3,6 +3,8 @@
 use quick_xml::escape::resolve_html5_entity;
 use quick_xml::events::BytesRef;
 
+use crate::links::href;
+
 const ANGLE_ROLE_TOKENS: &[&str] = &[
     "<system>",
     "</system>",
@@ -264,13 +266,25 @@ pub fn strip_html(html: &str) -> String {
     // Where the current table cell starts in `text`.
     let mut cell = 0;
     let mut raised = false;
-    let mut link_end = 0;
+    // The open link: where its text starts and its target.
+    let mut link: Option<(usize, Option<&str>)> = None;
+    // The last link with text: where it ended and its target.
+    let mut last_link: (usize, Option<&str>) = (0, None);
     for piece in pieces(html) {
         let raw = match piece {
             Piece::Text(shown) => {
+                // Two buttons side by side are two words; one link can be
+                // split over two anchors.
+                if let Some((_, Some(target))) = link
+                    && last_link.0 == text.len()
+                    && last_link.1.is_some_and(|last| last != target)
+                {
+                    text.push(' ');
+                }
                 // `10<sup>2</sup>` is not 102; `1<sup>st</sup>` is 1st.
-                let digit = |c: char| c.is_ascii_digit();
-                if std::mem::take(&mut raised) && text.ends_with(digit) && shown.starts_with(digit)
+                if std::mem::take(&mut raised)
+                    && text.ends_with(|c: char| c.is_ascii_digit())
+                    && starts_with_number(shown)
                 {
                     text.push('^');
                 }
@@ -307,11 +321,16 @@ pub fn strip_html(html: &str) -> String {
             // A price that no longer counts must not join the new one.
             "s" | "/s" | "strike" | "/strike" | "del" | "/del" => text.push_str("~~"),
             "sup" => raised = true,
-            // Two buttons side by side are two words.
-            "a" if text.len() == link_end && link_end > 0 => text.push(' '),
-            "/a" => link_end = text.len(),
+            "a" => link = Some((text.len(), href(raw))),
+            "/a" => {
+                if let Some((start, target)) = link.take()
+                    && text.len() > start
+                {
+                    last_link = (text.len(), target);
+                }
+            }
             // These only change how the text around them looks.
-            "a" | "at" | "/at" | "b" | "/b" | "big" | "/big" | "code" | "/code" | "em" | "/em"
+            "at" | "/at" | "b" | "/b" | "big" | "/big" | "code" | "/code" | "em" | "/em"
             | "font" | "/font" | "i" | "/i" | "ins" | "/ins" | "mark" | "/mark" | "o:p"
             | "/o:p" | "small" | "/small" | "span" | "/span" | "strong" | "/strong" | "sub"
             | "/sub" | "/sup" | "u" | "/u" | "wbr" => {}
@@ -325,6 +344,16 @@ pub fn strip_html(html: &str) -> String {
         }
     }
     normalize_whitespace(&decode_entities(&text))
+}
+
+/// Whether HTML text starts with a digit, or with a sign and a digit. An en
+/// dash is often typed as a minus.
+fn starts_with_number(shown: &str) -> bool {
+    let shown = decode_entities(shown);
+    shown
+        .strip_prefix(['+', '-', '\u{2212}', '\u{2013}'])
+        .unwrap_or(&shown)
+        .starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// Decodes each character reference once; one that is not known stays as it is.
@@ -380,7 +409,24 @@ mod tests {
         for (html, text) in [
             ("€<s>50</s>40", "€~~50~~40"),
             ("1500<sup>1</sup>, 1<sup>st</sup>", "1500^1, 1st"),
-            ("<a>Accept</a><a>Decline</a>.", "Accept Decline."),
+            (
+                "10<sup>-3</sup> 10<sup>+6</sup> 10<sup>&minus;2</sup> 10<sup>\u{2013}4</sup> 5<sup>+</sup>",
+                "10^-3 10^+6 10^\u{2212}2 10^\u{2013}4 5+",
+            ),
+            (
+                "<a href='/A'>Accept</a><a href='/a'>Decline</a>.",
+                "Accept Decline.",
+            ),
+            (
+                "<a href='x'>Accept</a><a name='b'></a><a href='y'>Decline</a>",
+                "Accept Decline",
+            ),
+            // One link or word that is split over two anchors.
+            (
+                "<a href='x'>http://exa</a><a href='x'>mple.com</a>",
+                "http://example.com",
+            ),
+            ("Kapit<a name='a'></a><a name='b'></a>el", "Kapitel"),
             ("H<sub>2</sub>O, <a>here</a>.", "H2O, here."),
         ] {
             assert_eq!(strip_html(html), text);

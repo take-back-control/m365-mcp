@@ -108,7 +108,7 @@ pub fn message_links(html: &str) -> (Vec<Link>, bool) {
 }
 
 /// The value of the `href` attribute in an opening tag's attribute text.
-fn href(attributes: &str) -> Option<&str> {
+pub fn href(attributes: &str) -> Option<&str> {
     let lower = attributes.to_ascii_lowercase();
     let mut search = 0;
     while let Some(offset) = lower[search..].find("href") {
