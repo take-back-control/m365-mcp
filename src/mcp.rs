@@ -3679,6 +3679,14 @@ pub fn summarize_event(event: &Value) -> Value {
             }
         }
     }
+    // Graph gives the minutes also when the reminder is off.
+    if event.get("isReminderOn") == Some(&Value::Bool(true))
+        && let Some(minutes) = event
+            .get("reminderMinutesBeforeStart")
+            .filter(|minutes| minutes.is_i64())
+    {
+        result["reminderMinutesBeforeStart"] = minutes.clone();
+    }
     if let Some(attendees) = event.get("attendees") {
         result["attendees"] = match attendees {
             Value::Array(items) => Value::Array(
@@ -4876,6 +4884,22 @@ mod tests {
                 .as_bool()
                 .unwrap_or(true)
         );
+    }
+
+    #[test]
+    fn an_event_names_its_reminder_only_when_it_is_on() {
+        let reminder = |on: Value, minutes: Value| {
+            let event =
+                json!({"id": "e", "isReminderOn": on, "reminderMinutesBeforeStart": minutes});
+            let listed = listed_event(&event);
+            assert!(listed.get("isReminderOn").is_none());
+            listed.get("reminderMinutesBeforeStart").cloned()
+        };
+        assert_eq!(reminder(json!(true), json!(15)), Some(json!(15)));
+        assert_eq!(reminder(json!(true), json!(0)), Some(json!(0)));
+        assert_eq!(reminder(json!(false), json!(15)), None);
+        assert_eq!(reminder(json!(true), json!(null)), None);
+        assert_eq!(reminder(json!(null), json!(15)), None);
     }
 
     /// An event's `subject`, `location` and `bodyPreview` are written by whoever

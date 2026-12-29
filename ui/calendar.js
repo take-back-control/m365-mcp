@@ -38,6 +38,7 @@ const event365 = (e) => ({
     return name && name + (ANSWERS[answer === "tentativelyAccepted" ? "tentative" : answer] || "");
   }).filter(Boolean),
   status: e.isCancelled ? "cancelled" : { tentativelyAccepted: "tentative", notResponded: "unanswered", declined: "declined" }[e.responseStatus?.response],
+  reminders: Number.isInteger(e.reminderMinutesBeforeStart) ? [e.reminderMinutesBeforeStart] : [],
   // The meeting link first: the text after it is the sender's and can hold many links.
   description: [e.onlineMeeting?.joinUrl || e.onlineMeetingUrl, bare(e.body?.content ?? e.preview)].filter(Boolean).join("\n\n"),
 });

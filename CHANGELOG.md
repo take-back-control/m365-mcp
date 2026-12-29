@@ -2,6 +2,12 @@
 
 All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `list_events` and `get_event` say how many minutes before the start an event reminds you, in `reminderMinutesBeforeStart`. The calendar view marks such an event with a bell and names the time when it is open.
+
 ## [0.19.0] - 2026-12-30
 
 ### Added

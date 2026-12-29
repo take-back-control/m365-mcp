@@ -799,6 +799,8 @@ leaves `complete: false` with an explanation, never a false end-of-results.
 Both event methods preserve supplied Graph identity, recurrence, `originalStart`,
 attendee status, cancellation and RSVP fields. Absent fields remain absent,
 explicit null remains null, and neither becomes false or an empty attendee list.
+`reminderMinutesBeforeStart` is there only when the reminder of the event is on;
+for an all-day event it counts from midnight.
 `hideAttendees` can limit the participants visible to the caller. Attendee names
 are sandboxed and addresses validated. Microsoft join links are validated by
 the existing host policy; a rejected link sets `linkRejected`.
