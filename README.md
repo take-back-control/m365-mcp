@@ -19,8 +19,8 @@ let users reach tenants they are a guest in.
 
 The table lists all 291 tools with every family switched on. Depth per family
 (arguments, limits, what is not covered) is in [`docs/tools.md`](docs/tools.md).
-Clients load the whole tool list into the model's context: about 27 KB by
-default and 340 KB with every family on, so switch on only what you need.
+Clients load the whole tool list into the model's context: about 20 KB by
+default and 270 KB with every family on, so switch on only what you need.
 
 | Tool | Access | What it does |
 |---|---|---|

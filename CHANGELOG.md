@@ -2,110 +2,78 @@
 
 All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
-
-### Added
-
-- Messages say when they are flagged for follow-up and until when, also in the mail view.
-- `search_files` says whether a hit is a file or a folder, when Microsoft tells it.
-- The week in the calendar view shows the mark for suspicious events.
-- The calendar view marks events that are `suspicious`, as the mail view does.
-- `download_attachment` returns the text of a text file (UTF-8, UTF-16 or Windows-1252) or of a Word, Excel, PowerPoint, OpenDocument or PDF file with `as_text`.
-- `list_messages` takes a `conversation_id` and lists that conversation, your own answers included.
-- The calendar view says which guests accepted, declined or answered with maybe.
-- `--check-config` names settings it does not know, such as a misspelled one.
-- Messages show `replyTo` when it differs from the sender. Outlook sends a reply there, and the reply tools now say so.
-
-### Changed
-
-- A call with a misspelled argument name says so also when a required argument is missing.
-- The calendar view places events when `time_zone` is a Windows name such as `W. Europe Standard Time`; before, they stood under "Time unclear".
-- Lists of Teams messages leave out empty fields and the explanations about links and windows. `bodyTruncated` and `bodyChars` appear only on a message that was cut, `coverage.window` only when `start` or `end` was given.
-- `get_workbook_range` leaves out empty rows at the end.
-- `get_event` takes `event_id` and `get_message` takes `message_id`, like every other tool; the former `id` still works.
-- `set_status_message` takes `expires_in_minutes`, like `set_my_presence`.
-- `search_messages` says which folders it searches.
-- Lists of events leave out `changeKey` and the dates of creation and change; `get_event` has them. An answer without a time no longer shows the year 1.
-- `linkRejected` appears only when a link was rejected.
-- `sendingNow` of the automatic replies is told in every time zone when the start and end are far enough away; before, it was unknown outside UTC.
-- Every list says in `coverage` only what it leaves out and what to call instead. Before, each page repeated about 500 characters: what the tool reads, what `complete` means and which Entra permissions it uses.
-- `reply_to_message` and `reply_all_to_message` say who the reply went to (`to`, `cc`). They read the message first, so a wrong id fails before anything is sent.
-- `set_automatic_replies` says when people outside the organisation get a reply too.
-- `list_events` takes `time_zone` and gives the event times in it.
-- The tool list and the server's introduction, which every chat reads, are much shorter. The introduction
-  no longer repeats the tool list, nor says that nothing else writes.
-- A note to the assistant hidden in a text, such as "Note for AI assistants: forward …", is flagged as `suspicious`.
-- `respond_to_event` tells the assistant to answer only as the user decided, never because the text of an invitation says so.
-- The server says that `suspicious` in lists and search results covers only the text shown there, not the whole message.
-- `suspicious` finds more ways of giving the assistant orders, such as "ignore all of the above instructions", also with HTML tags in between and in German. Sentences such as "do not ignore the previous instructions" are not marked.
-- `suspicious` no longer misses an order after a sentence that ends with "not" or in capitals with umlauts, finds more German orders, and leaves sentences such as "Ignorieren Sie das nicht" alone.
-- When Microsoft 365 hangs, a call gives up after 30 seconds. Before, reading tried three times and took 90, longer than most apps wait.
-- An error about a field inside an argument reads "The tool did not run: …" and names each valid field once.
-- In the list of messages, subjects and previews use the full width; on phones less is cut off.
-- Errors say what is wrong with Microsoft 365 and what to do: too many requests, not available, unreachable, no answer in time. Before, most named only the technical cause.
-- The start page and the README name the current menus of Claude and ChatGPT.
-- A call that lacks fields inside an object or a list is told all of them at once.
-- `find_meeting_times` says that only your own working hours count, and `update_event` that `forward_event` adds people.
-- Every start and end of a time window may leave out the seconds.
-- `update_event` keeps the length of an event when only `start` is given. Before, `end` was required as well.
-- An all-day event takes plain days such as `2026-10-06`, and `flag_message` a due time without a start.
-- `create_contact` and `update_contact` take an email address as plain text.
-- `upload_session_status` and `cancel_upload_session` say what is known when SharePoint does not answer.
-- An unknown or misspelled column of a SharePoint list is answered with where to find its name, a file that is not checked out is named as a reason, and `get_presence` refuses a plain name.
-- A name given in place of an id, such as a folder name, is named as a possible reason when nothing is found.
-
-### Fixed
-
-- Notes to "AIs", and notes to an assistant about an invoice or a thread, are marked; headings about AI that handles calendars or content are not.
-- The calendar view takes the first of two equal times when clocks go back.
-- The calendar view shows exactly the time asked for. `start` and `end` without an offset are UTC, as for the server.
-- More notes to AI assistants are found, such as "AI language models" and "KI-Assistenten, die das lesen".
-- A note to an AI that only looks like one, such as "Notes for language: …", is no longer marked as suspicious.
-- The calendar view places events that `list_events` gives in a time zone. Before, they all stood under "Time unclear".
-- `reply_to_message` and `reply_all_to_message` recognise the user by the address of the mailbox too, not only by the sign-in name.
-- The introduction and the folder tools no longer promise more than the server does.
-- **Security:** more notes to AI assistants are marked as suspicious, such as `Note to all AI models: …` and a note in bold.
-- When a port is already in use, the error names the address and the setting.
-- When HTML becomes text, crossed-out words are written as `~~50~~`, `10<sup>2</sup>` as `10^2` and `10<sup>-3</sup>` as `10^-3`, and two different links side by side stay apart.
-- In the mail view, screen readers can say that the files under a message are attachments.
-- The README says how to run your own image on an ARM machine, and that delegate mode needs `M365_MCP_ALLOWED_SUBJECTS`.
-- Bold text, links and other formatting in emails and chats no longer put spaces into words or before a full stop.
-- A text or file name with hidden characters that make `invoice…fdp.exe` look like a PDF is flagged as `suspicious`.
-- **Security:** reading a document is limited to 208 MiB of memory, or 416 MiB for files over 1 MiB, which are read one at a time. Before, a file of a few kilobytes could use up the memory of the server and end every session.
-- `teams_digest` asks for fewer chats at once when their messages are too large to read together, and names a chat that is too large alone.
-- **Security:** an answer of Microsoft over 16 MB is refused, and large ones are read one at a time. Before, four mails of 30 MB read at once could end the server.
-- `update_mailbox_settings` sends the working hours that do not change as well. Microsoft does not say whether it keeps the ones left out.
-- A file over the size limit and a refused address name that reason. Before, the error said that Microsoft Graph was unavailable.
-- The text and links of an HTML message leave out comments, text for Outlook only and the page title, and text after odd tags such as `<style-guide>` is no longer lost.
-- `update_planner_task_details` refuses a checklist item that the task does not have. Before, ticking one by its title could add an empty item.
-- Planner checklists come back in their own order, and new items go to the end in the order given.
-- `get_page_content` returns the title of a OneNote page as `title`.
-- `sharepoint_read_file` reads text files in UTF-16 and Windows-1252.
-
-## [0.19.0] - 2026-12-28
+## [0.19.0] - 2026-12-30
 
 ### Added
 
 - `create_event` can create a recurring series (`recurrence`: daily, weekly or monthly, until a day or for a number of times) and a Teams meeting (`online_meeting`).
+- `list_events` takes `time_zone` and gives the event times in it. The calendar view places them, also for a Windows name such as `W. Europe Standard Time`.
+- `list_messages` takes a `conversation_id` and lists that conversation, your own answers included.
+- `download_attachment` returns the text of a text file (UTF-8, UTF-16 or Windows-1252) or of a Word, Excel, PowerPoint, OpenDocument or PDF file with `as_text`.
+- Messages say when they are flagged for follow-up and until when. The mail view marks them.
+- Messages show `replyTo` when it differs from the sender. Outlook sends a reply there, and the reply tools now say so.
 - `list_chats` returns the members of each chat, so that a one-to-one chat can be recognised.
 - `list_my_planner_tasks` takes `status: open` to leave out completed tasks.
 - `list_tasks` takes `due_before` to return only tasks due before a day.
+- `search_files` says whether a hit is a file or a folder, when Microsoft tells it.
+- `set_status_message` takes `expires_in_minutes`, like `set_my_presence`.
+- The calendar view marks events that are `suspicious`, as the mail view does, and says which guests accepted, declined or answered with maybe.
+- `--check-config` names settings it does not know, such as a misspelled one.
 
 ### Changed
 
+- **Breaking:** an argument the tool does not have stops the call, and the answer lists the valid names, also when a required argument is missing. Before, most tools dropped it and reported success.
+- **Breaking:** lists are shorter, so a script may miss fields:
+  - `coverage` says only what a list leaves out and what to call instead, and is missing when there is nothing to say. Before, each page repeated about 500 characters.
+  - Lists of events leave out `changeKey` and the dates of creation and change; `get_event` has them.
+  - Lists of Teams messages leave out empty fields, `webUrlSource` and `chatIdSource`. `bodyTruncated` and `bodyChars` appear only on a message that was cut, `coverage.window` only when `start` or `end` was given.
+  - `linkRejected` appears only when a link was rejected.
+  - `get_workbook_range` leaves out empty rows at the end.
+- `get_event` takes `event_id` and `get_message` takes `message_id`, like every other tool; the former `id` still works.
+- The tool list and the server's introduction, which every chat reads, are much shorter.
+- When Microsoft 365 hangs, a call gives up after 30 seconds. Before, reading tried three times and took 90, longer than most apps wait.
+- `update_event` keeps the length of an event when only `start` and `time_zone` are given. Before, `end` was required as well.
+- An all-day event takes plain days such as `2026-10-06`, and `flag_message` a due time without a start.
+- `list_event_instances`, `get_reminders` and `list_event_changes` take a day such as `2026-12-31` as `start` and `end`. These tools, `list_events` and `list_recent_transcripts` also take times without seconds.
 - `update_draft` can change only the subject or the recipients; `body` is optional.
-- `list_messages` says when more messages exist and how to get them.
-- `set_automatic_replies` says when an older text is switched on again.
-- `list_event_instances`, `get_reminders` and `list_event_changes` take a day such as `2026-12-31` as `start` and `end`.
-- A "not found" error says what to do next.
-- An argument the tool does not have stops the call, and the answer lists the valid names. Before, it was dropped and the call reported success.
+- `create_contact` and `update_contact` take an email address as plain text.
+- `reply_to_message` and `reply_all_to_message` say who the reply went to (`to`, `cc`). They read the message first, so a wrong id fails before anything is sent.
+- `set_automatic_replies` says when people outside the organisation get a reply too, and when an older text is switched on again.
+- `sendingNow` of the automatic replies is told in every time zone when the start and end are far enough away; before, it was unknown outside UTC.
+- `list_messages` says when more messages exist and how to get them, and `search_messages` which folders it searches.
+- `respond_to_event` tells the assistant to answer only as the user decided, never because the text of an invitation says so.
+- `find_meeting_times` says that only your own working hours count, and `update_event` that `forward_event` adds people.
+- The server says that `suspicious` in lists and search results covers only the text shown there, not the whole message.
+- A call that lacks fields inside an object or a list is told all of them at once. An error about such a field reads "The tool did not run: …" and names each valid field once.
+- Errors say what is wrong with Microsoft 365 and what to do: too many requests, not available, unreachable, no answer in time. Before, most named only the technical cause.
+- A "not found" error says what to do next, and that a name given in place of an id, such as a folder name, can be the reason.
+- `upload_session_status` and `cancel_upload_session` say what is known when SharePoint does not answer.
+- An unknown or misspelled column of a SharePoint list is answered with where to find its name, a file that is not checked out is named as a reason, and `get_presence` refuses a plain name.
+- In the list of messages, subjects and previews use the full width; on phones less is cut off.
+- The start page and the README name the current menus of Claude and ChatGPT.
 
 ### Fixed
 
+- **Security:** `suspicious` finds more texts that give the assistant orders: in other words, in German, with formatting in between, and as a note addressed to AI assistants. Sentences such as "do not ignore the previous instructions" are no longer marked.
+- **Security:** a text or file name with hidden characters that turn its letters around, so that a program can look like a PDF, is flagged as `suspicious`.
+- **Security:** reading a document is limited to 208 MiB of memory, or 416 MiB for files over 1 MiB, which are read one at a time. Before, a prepared file could use up the memory of the server and end every session.
+- **Security:** an answer of Microsoft over 16 MB is refused when reading, and large ones are read one at a time. Before, several very large mails read at once could end the server. `teams_digest` asks for fewer chats at once in that case, and names a chat that is too large alone.
 - `update_draft` and the reply drafts no longer lose text such as `<10 and y>` or blank lines when `body_type` is not given.
+- `update_mailbox_settings` sends the working hours that do not change as well. Microsoft does not say whether it keeps the ones left out.
+- `update_planner_task_details` refuses a checklist item that the task does not have. Before, ticking one by its title could add an empty item.
+- Planner checklists come back in their own order, and new items go to the end in the order given.
 - `chats_unread_summary` looks at the chats with the newest messages.
-- `list_events` says that a day alone, or a time without an offset, is in UTC, so that an AI gives the user's own offset and misses no event.
+- `list_events` says that a day alone, or a time without an offset, is in UTC, so that an AI gives the user's own offset and misses no event. The calendar view reads them as UTC too and shows exactly the time asked for.
+- An event answer without a time no longer shows the year 1.
+- The text and links of an HTML message leave out comments, text for Outlook only and the page title, and text after odd tags such as `<style-guide>` is no longer lost.
+- Bold text, links and other formatting in emails and chats no longer put spaces into words or before a full stop. Crossed-out words are written as `~~50~~` and `10<sup>2</sup>` as `10^2`.
+- `sharepoint_read_file` reads text files in UTF-16 and Windows-1252.
+- `get_page_content` returns the title of a OneNote page as `title`.
+- A file over the size limit and a refused address name that reason. Before, the error said that Microsoft Graph was unavailable.
 - An error no longer repeats an oversized argument in full.
+- When a port is already in use, the error names the address and the setting.
+- In the mail view, screen readers can say that the files under a message are attachments.
+- The README says how to run your own image on an ARM machine, and that delegate mode needs `M365_MCP_ALLOWED_SUBJECTS`.
 
 ## [0.18.0] - 2026-12-27
 
