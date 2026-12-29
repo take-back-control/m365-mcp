@@ -815,11 +815,13 @@ and [calendarView](https://learn.microsoft.com/en-us/graph/api/calendar-list-cal
 ## Reading Teams
 
 **Every one of the six pages, and none of them is a snapshot.** A result carries
-`items`, `next_link`, `complete`, `scanned_count`, `returned_count` and a
-`coverage` object. `complete: true` means the end of *the requested traversal*
+`items`, `next_link`, `complete`, `scanned_count`, `returned_count` and, when
+there is something to say, a `coverage` object. `complete: true` means the end of *the requested traversal*
 was reached — never that the answer is a full picture of the tenant. Keep
 calling with `next_link` until it is true. `coverage` names only what the page
-leaves out; its `traversal` appears only when Graph has more that cannot be read.
+leaves out; its `traversal` appears only when Graph has more that cannot be read,
+and its `window` repeats a given `start` and `end`. A message has only the
+fields that have a value.
 
 `next_link` is a short handle (`nl_` and 24 hex characters) that this server
 issued, not Microsoft Graph's `@odata.nextLink`. The link Graph sent stays on

@@ -1151,13 +1151,13 @@ pub fn list_channel_messages_response(
         data,
         &[channel_messages_path(team_id, channel_id)],
         |message| {
-            summarize_teams_message(
+            brief(summarize_teams_message(
                 message,
                 MessageContext::Channel {
                     team_id,
                     channel_id,
                 },
-            )
+            ))
         },
         json!({
             "notCovered": "ROOTS ONLY: replies are not read (list_channel_replies), and a recent \
@@ -3282,6 +3282,8 @@ pub mod tests {
         );
         assert_eq!(item["teamId"], json!(TEAM));
         assert_eq!(item["channelId"], json!(CHANNEL));
+        assert!(item.get("webUrlSource").is_none(), "{item}");
+        assert!(item.get("deletedAt").is_none(), "{item}");
     }
 
     #[tokio::test]

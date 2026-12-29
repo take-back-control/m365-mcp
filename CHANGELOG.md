@@ -52,7 +52,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
-- The calendar view shows the whole day asked for when `time_zone` names another zone than the reader's.
+- The calendar view shows exactly the time asked for. `start` and `end` without an offset are UTC, as for the server.
 - More notes to AI assistants are found, such as "AI language models" and "KI-Assistenten, die das lesen".
 - A note to an AI that only looks like one, such as "Notes for language: …", is no longer marked as suspicious.
 - The calendar view places events that `list_events` gives in a time zone. Before, they all stood under "Time unclear".

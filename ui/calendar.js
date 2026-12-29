@@ -15,6 +15,8 @@ const event365 = (e) => ({
   description: [e.onlineMeeting?.joinUrl || e.onlineMeetingUrl, bare(e.body?.content ?? e.preview)].filter(Boolean).join("\n\n"),
 });
 const source = (data) => ({ events: (data.items || [data]).map(event365), more: data.complete === false });
+/** The zone of a start or end without an offset: this server reads them as UTC, whatever `time_zone` says. */
+const boundsZone = () => "UTC";
 const DAY = 86400000, HOUR = 44, FIRST_PAGE = 30;
 const state = { args: {}, events: null, mode: "agenda", page: 0, days: FIRST_PAGE, open: null };
 const fmt = (options) => new Intl.DateTimeFormat(host.locale, options);
@@ -35,13 +37,15 @@ function zoned(text, timeZone) {
   try {
     const wall = Date.parse(text.slice(0, 19) + "Z"), format = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "medium" });
     const ahead = (at) => Date.parse(format.format(at).replace(" ", "T") + "Z") - at;
-    return new Date(wall - ahead(wall - ahead(wall))).toISOString();
+    const at = wall - ahead(wall - ahead(wall));
+    // Where clocks jump over this time, the first one after it.
+    return new Date(at + Math.max(0, wall - at - ahead(at))).toISOString();
   } catch { return text; }
 }
 /** The first and last day that were asked for, when the request names them, in the zone of the reader. */
 function asked() {
   const at = (text, back) => {
-    const named = state.args.time_zone?.trim();
+    const named = boundsZone();
     if (named && /^\d{4}-\d\d-\d\d(T\d\d:\d\d(:\d\d)?)?$/.test(text || "")) text = zoned((text + (isDay(text) ? "T00:00:00" : ":00")).slice(0, 19), named);
     if (isDay(text)) return addDays(text, -back);
     const date = new Date(text || NaN);
