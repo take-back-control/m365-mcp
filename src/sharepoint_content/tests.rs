@@ -717,7 +717,7 @@ async fn a_preview_link_is_kept_only_on_a_microsoft_host() {
             .expect("sharepoint_get_file_preview", json!({"item_id": "01A"}))
             .await;
         assert_eq!(out["getUrl"].is_string(), kept, "{url}: {out}");
-        assert_eq!(out["linkRejected"], json!(!kept), "{url}");
+        assert_eq!(out["linkRejected"] == json!(true), !kept, "{url}");
         assert!(out.get("postUrl").is_none());
         assert_eq!(graph.seen()[0].method, "POST");
     }

@@ -102,7 +102,10 @@ pub struct StatusMessageParams {
     /// Plain text, at most 280 characters. Line breaks are kept; other control characters are
     /// refused.
     pub message: String,
-    /// Optional local date-time when it lapses (`2026-11-20T18:00`); needs `time_zone`.
+    /// Minutes until it lapses, 1 to 10080. Not together with `expires_at`.
+    #[schemars(range(min = 1, max = MAX_EXPIRY_MINUTES))]
+    pub expires_in_minutes: Option<u32>,
+    /// Local date-time when it lapses (`2026-11-20T18:00`); needs `time_zone`.
     pub expires_at: Option<String>,
     /// IANA or Windows zone of `expires_at`.
     pub time_zone: Option<String>,
@@ -473,6 +476,19 @@ fn status_message_body(params: &StatusMessageParams) -> Result<Value, ErrorData>
             ));
         }
     }
+    if let Some(minutes) = params.expires_in_minutes {
+        if !(1..=MAX_EXPIRY_MINUTES).contains(&minutes) || params.expires_at.is_some() {
+            return Err(ErrorData::invalid_params(
+                format!("expires_in_minutes must be 1 to {MAX_EXPIRY_MINUTES}, without expires_at"),
+                None,
+            ));
+        }
+        let at = chrono::Utc::now() + chrono::Duration::minutes(minutes.into());
+        status["expiryDateTime"] = json!({
+            "dateTime": at.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            "timeZone": "UTC",
+        });
+    }
     Ok(json!({ "statusMessage": status }))
 }
 
@@ -608,6 +624,15 @@ mod tests {
         );
         let (graph, session) =
             stub_session(vec![(200, Value::Null)], None, JORDAN, ME_ID, ON).await;
+        let soon = json!({"message": "Lunch", "expires_in_minutes": 60});
+        session.expect("set_status_message", soon).await;
+        let status = graph.writes()[0].json()["statusMessage"]["expiryDateTime"].clone();
+        assert_eq!(status["timeZone"], "UTC");
+        let at = status["dateTime"].as_str().unwrap().to_owned() + "Z";
+        let left = chrono::DateTime::parse_from_rfc3339(&at).unwrap().to_utc() - chrono::Utc::now();
+        assert!((58..=60).contains(&left.num_minutes()), "{at}");
+        let (graph, session) =
+            stub_session(vec![(200, Value::Null)], None, JORDAN, ME_ID, ON).await;
         session.expect("clear_status_message", json!({})).await;
         assert_eq!(
             graph.writes()[0].json(),
@@ -617,7 +642,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_bad_presence_write_is_refused_before_graph() {
-        let bad: [(&str, Value); 9] = [
+        let bad: [(&str, Value); 10] = [
+            (
+                "set_status_message",
+                json!({"message": "x", "expires_in_minutes": 5, "expires_at": "2026-11-20T18:00", "time_zone": "UTC"}),
+            ),
             ("set_my_presence", json!({"availability": "InAMeeting"})),
             (
                 "set_my_presence",

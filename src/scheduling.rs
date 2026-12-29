@@ -36,8 +36,8 @@ use serde_json::{Map, Value, json};
 use crate::cursor::Refusal;
 use crate::family::Family;
 use crate::mcp::{
-    M365McpService, binding, bounded_top, field, mailbox_path, mailbox_root, map_graph_error,
-    provenance, query, segment, structured, summarize_event, token_from_ctx, top_note, with_note,
+    M365McpService, binding, bounded_top, field, listed_event, mailbox_path, mailbox_root,
+    map_graph_error, provenance, query, segment, structured, token_from_ctx, top_note, with_note,
 };
 use crate::tasks_write::{local, time_zone};
 use crate::teams;
@@ -343,7 +343,7 @@ impl M365McpService {
         };
         let data = self.get_page(&ctx, &path, cursor.is_some()).await?;
         let decoded: Vec<String> = routes.iter().map(|(route, _)| route.clone()).collect();
-        let mut page = teams::unfiltered_page(&data, &decoded, summarize_event, json!({}))?;
+        let mut page = teams::unfiltered_page(&data, &decoded, listed_event, json!({}))?;
         page["window"] = json!({"start": start, "end": end});
         structured(provenance(
             self.hand_out(
@@ -1121,7 +1121,7 @@ fn delta_page(data: &Value, routes: &[String], phase: Phase) -> Result<Value, Er
         .map(|event| {
             event.get("@removed").map_or_else(
                 || {
-                    let mut summary = summarize_event(event);
+                    let mut summary = listed_event(event);
                     summary["change"] = json!("present");
                     summary
                 },

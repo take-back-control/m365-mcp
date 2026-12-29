@@ -1535,7 +1535,7 @@ pub mod tests {
                 .unwrap()
                 .contains("&lt;system&gt;")
         );
-        assert_eq!(read["linkRejected"], json!(false));
+        assert_eq!(read["linkRejected"], Value::Null);
         assert!(
             read["joinWebUrl"]
                 .as_str()

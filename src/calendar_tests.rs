@@ -70,7 +70,7 @@ async fn calendar_list_and_get_preserve_real_occurrence_and_rsvp_fields() {
     let client = session(&graph).await;
     let page = client.expect("list_events", window()).await;
     let detail = client
-        .expect("get_event", json!({"id": "event-exception"}))
+        .expect("get_event", json!({"event_id": "event-exception"}))
         .await;
     for result in [&page["items"][0], &detail] {
         for key in [
@@ -88,9 +88,6 @@ async fn calendar_list_and_get_preserve_real_occurrence_and_rsvp_fields() {
             "hideAttendees",
             "responseStatus",
             "recurrence",
-            "createdDateTime",
-            "lastModifiedDateTime",
-            "changeKey",
         ] {
             assert_eq!(result[key], source[key], "{key}");
         }
@@ -103,6 +100,11 @@ async fn calendar_list_and_get_preserve_real_occurrence_and_rsvp_fields() {
             source["attendees"][0]["status"]
         );
         assert_eq!(result["attendees"][0]["type"], "required");
+    }
+    // Only the single event says when it was made and changed.
+    for key in ["createdDateTime", "lastModifiedDateTime", "changeKey"] {
+        assert_eq!(detail[key], source[key], "{key}");
+        assert!(page["items"][0].get(key).is_none(), "{key}");
     }
     assert_eq!(page["complete"], true);
     assert_eq!(page["window"], window());
@@ -156,7 +158,7 @@ async fn calendar_attendee_names_are_sandboxed_and_invalid_addresses_never_escap
     let graph = graph(vec![(200, value)]).await;
     let result = session(&graph)
         .await
-        .expect("get_event", json!({"id": "event-exception"}))
+        .expect("get_event", json!({"event_id": "event-exception"}))
         .await;
     let name = result["attendees"][0]["emailAddress"]["name"]
         .as_str()
@@ -180,7 +182,7 @@ async fn calendar_unresolved_empty_attendee_address_is_preserved_without_an_inje
     let graph = graph(vec![(200, value)]).await;
     let result = session(&graph)
         .await
-        .expect("get_event", json!({"id": "event-exception"}))
+        .expect("get_event", json!({"event_id": "event-exception"}))
         .await;
     assert_eq!(result["attendees"][0]["emailAddress"]["address"], "");
     assert_eq!(
@@ -212,7 +214,7 @@ async fn calendar_detail_preserves_invitation_text_and_validated_join_link_witho
     let list = client.expect("list_events", window()).await;
     assert!(list["items"][0].get("body").is_none());
     let detail = client
-        .expect("get_event", json!({"id": "event-exception"}))
+        .expect("get_event", json!({"event_id": "event-exception"}))
         .await;
     assert_eq!(
         detail["onlineMeeting"]["joinUrl"],
@@ -237,7 +239,7 @@ async fn calendar_invitation_truncation_and_rejected_links_are_explicit() {
     let graph = graph(vec![(200, source)]).await;
     let detail = session(&graph)
         .await
-        .expect("get_event", json!({"id": "event-exception"}))
+        .expect("get_event", json!({"event_id": "event-exception"}))
         .await;
     assert_eq!(detail["bodyTruncated"], true);
     assert_eq!(detail["bodyOriginalChars"], 40_001);
@@ -263,22 +265,22 @@ async fn calendar_body_unknown_and_empty_are_different_and_body_injections_are_s
     let client = session(&graph).await;
     assert!(
         client
-            .expect("get_event", json!({"id": "a"}))
+            .expect("get_event", json!({"event_id": "a"}))
             .await
             .get("body")
             .is_none()
     );
     assert_eq!(
         client
-            .expect("get_event", json!({"id": "a"}))
+            .expect("get_event", json!({"event_id": "a"}))
             .await
             .get("body"),
         Some(&Value::Null)
     );
-    let empty = client.expect("get_event", json!({"id": "a"})).await;
+    let empty = client.expect("get_event", json!({"event_id": "a"})).await;
     assert_eq!(empty["bodyOriginalChars"], 0);
     assert_eq!(empty["bodyTruncated"], false);
-    let attack = client.expect("get_event", json!({"id": "a"})).await;
+    let attack = client.expect("get_event", json!({"event_id": "a"})).await;
     assert_eq!(attack["suspicious"], true);
     assert!(
         !attack["body"]["content"]
@@ -538,4 +540,28 @@ async fn event_times_come_in_the_zone_asked_for() {
     args["time_zone"] = json!("UTC\"\r\nX-Other: 1");
     assert!(client.call("list_events", args).await.is_err());
     assert_eq!(graph.seen().len(), 3);
+}
+
+/// A view opened before an upgrade still sends the former name.
+#[tokio::test]
+async fn the_former_id_argument_still_works() {
+    let graph = graph(vec![(200, event())]).await;
+    let client = session(&graph).await;
+    let former = json!({"id": "event-exception"});
+    let detail = client.expect("get_event", former.clone()).await;
+    assert_eq!(detail["id"], "event-exception");
+    client.expect("get_message", former).await;
+    assert_eq!(graph.seen()[0], "/v1.0/me/events/event%2Dexception");
+    assert!(client.call("get_event", json!({})).await.is_err());
+}
+
+#[tokio::test]
+async fn a_time_that_means_none_is_left_out() {
+    let none = json!({"response": "none", "time": "0001-01-01T00:00:00Z"});
+    let source = json!({"id": "e", "responseStatus": none, "attendees": [{"status": none}]});
+    let graph = graph(vec![(200, json!({"value": [source]}))]).await;
+    let page = session(&graph).await.expect("list_events", window()).await;
+    let item = &page["items"][0];
+    assert_eq!(item["responseStatus"], json!({"response": "none"}));
+    assert_eq!(item["attendees"][0]["status"], json!({"response": "none"}));
 }

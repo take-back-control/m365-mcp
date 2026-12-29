@@ -7,7 +7,7 @@ const message365 = (m) => ({
   preview: bare(m.preview), body_text: m.body === undefined ? undefined : bare(m.body), body_truncated: m.bodyTruncated, has_attachment: m.hasAttachments, suspicious: m.suspicious,
 });
 const source = {
-  open: (id) => callTool("get_message", { id }).then(message365),
+  open: (id) => callTool("get_message", { message_id: id }).then(message365),
   read: (data) => {
     const list = data.items || data.recent;
     return list ? { emails: list.map(message365), total: data.unreadInInbox, has_more: data.complete === false || Boolean(data.note), title: data.recent && "Unread" } : message365(data);

@@ -3757,7 +3757,7 @@ pub mod tests {
         vec![
             ("list_mail_folders", json!({})),
             ("list_messages", json!({})),
-            ("get_message", json!({"id": "m1"})),
+            ("get_message", json!({"message_id": "m1"})),
             ("search_messages", json!({"query": "budget"})),
             ("get_unread_summary", json!({})),
             ("list_drafts", json!({})),
@@ -3769,7 +3769,7 @@ pub mod tests {
             ),
             ("list_calendars", json!({})),
             ("list_events", json!({})),
-            ("get_event", json!({"id": "e1"})),
+            ("get_event", json!({"event_id": "e1"})),
         ]
     }
 

@@ -2324,7 +2324,7 @@ pub mod tests {
         assert!(note.contains("skip: 42"), "{note}");
         // And a message that is gone says what to do.
         let error = session
-            .call("get_message", json!({"id": "nope"}))
+            .call("get_message", json!({"message_id": "nope"}))
             .await
             .unwrap_err();
         assert!(error.contains("resource not found"), "{error}");
@@ -2438,7 +2438,10 @@ pub mod tests {
         let mut read = String::new();
         for truncated in [true, true, false] {
             let out = session
-                .expect("get_message", json!({"id": "m1", "text_offset": offset}))
+                .expect(
+                    "get_message",
+                    json!({"message_id": "m1", "text_offset": offset}),
+                )
                 .await;
             assert_eq!(out["bodyTruncated"], json!(truncated));
             assert_eq!(out["textTotalChars"], json!(90_000));
@@ -3663,7 +3666,7 @@ pub mod tests {
             .await;
         let item = &page["items"][0];
         assert!(!item["suspicious"].as_bool().unwrap_or(true), "{item}");
-        assert!(!item["linkRejected"].as_bool().unwrap_or(true), "{item}");
+        assert!(item["linkRejected"].is_null(), "{item}");
         assert_eq!(item["status"], json!("active"));
     }
 

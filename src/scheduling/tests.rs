@@ -463,7 +463,7 @@ async fn reminders_are_read_through_the_function_in_utc() {
         "/v1.0/me/reminderView(startDateTime='2026-11-12T00:00:00',endDateTime='2026-11-13T00:00:00')"
     );
     assert_eq!(out["items"][0]["eventId"], json!("AAMkADNsvAAA="));
-    assert_eq!(out["items"][0]["linkRejected"], json!(false));
+    assert_eq!(out["items"][0]["linkRejected"], Value::Null);
     assert!(
         session
             .call(

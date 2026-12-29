@@ -16,6 +16,11 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- `get_event` takes `event_id` and `get_message` takes `message_id`, like every other tool; the former `id` still works.
+- `set_status_message` takes `expires_in_minutes`, like `set_my_presence`.
+- `search_messages` says which folders it searches.
+- Lists of events leave out `changeKey` and the dates of creation and change; `get_event` has them. An answer without a time no longer shows the year 1.
+- `linkRejected` appears only when a link was rejected.
 - `sendingNow` of the automatic replies is told in every time zone when the start and end are far enough away; before, it was unknown outside UTC.
 - Every list says in `coverage` only what it leaves out and what to call instead. Before, each page repeated about 500 characters: what the tool reads, what `complete` means and which Entra permissions it uses.
 - `reply_to_message` and `reply_all_to_message` say who the reply went to (`to`, `cc`). They read the message first, so a wrong id fails before anything is sent.
