@@ -18,6 +18,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Changed
 
+- A call with a misspelled argument name says so also when a required argument is missing.
 - The calendar view places events when `time_zone` is a Windows name such as `W. Europe Standard Time`; before, they stood under "Time unclear".
 - Lists of Teams messages leave out empty fields and the explanations about links and windows. `bodyTruncated` and `bodyChars` appear only on a message that was cut, `coverage.window` only when `start` or `end` was given.
 - `get_workbook_range` leaves out empty rows at the end.
