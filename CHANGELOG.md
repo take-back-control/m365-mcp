@@ -53,6 +53,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 
 ### Fixed
 
+- Notes to "AIs", and notes to an assistant about an invoice or a thread, are marked; headings about AI that handles calendars or content are not.
 - The calendar view takes the first of two equal times when clocks go back.
 - The calendar view shows exactly the time asked for. `start` and `end` without an offset are UTC, as for the server.
 - More notes to AI assistants are found, such as "AI language models" and "KI-Assistenten, die das lesen".
