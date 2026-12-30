@@ -846,7 +846,7 @@ impl M365McpService {
 
     #[tool(
         description = "Change an event in your calendar (a configured delegate: the principal's) that its \
-            owner organises; others are refused. Only the fields given change. Attendees \
+            owner organises. Of others only the reminder can change. Only the fields given change. Attendees \
             cannot be changed here (`forward_event`, where available, adds someone). Also \
             refused: a `body` for an online meeting (it would remove the join details), a \
             series master unless `apply_to_series` is true, and an event with attendees unless \
@@ -874,12 +874,22 @@ impl M365McpService {
         let zone = params.time_zone.as_deref();
         zone.map_or(Ok(()), check_zone)?;
         let current = self.guard_read_in(&ctx, &path, zone).await?;
-        let notifies = require_organised_target(
-            &current,
-            "update_event",
-            params.notify_attendees.unwrap_or(false),
-            params.apply_to_series.unwrap_or(false),
-        )?;
+        let series = params.apply_to_series.unwrap_or(false);
+        // The reminder is the owner's own, also of somebody else's event.
+        let own = params.start.is_none()
+            && fields.as_object().is_some_and(|fields| {
+                fields
+                    .keys()
+                    .all(|key| key == "isReminderOn" || key == "reminderMinutesBeforeStart")
+            })
+            && current.get("isOrganizer").and_then(Value::as_bool) == Some(false);
+        let notifies = if own {
+            require_known_type(&current, "update_event", series)?;
+            false
+        } else {
+            let notify = params.notify_attendees.unwrap_or(false);
+            require_organised_target(&current, "update_event", notify, series)?
+        };
         if current.get("isCancelled").and_then(Value::as_bool) == Some(true) {
             return Err(refuse("update_event", "this event is cancelled".to_owned()));
         }
@@ -3382,6 +3392,23 @@ pub mod tests {
             assert!(session.call("update_event", wrong).await.is_err());
         }
         assert!(graph.seen().is_empty());
+    }
+
+    #[tokio::test]
+    async fn of_somebody_elses_event_only_the_reminder_changes() {
+        let theirs = || (200, event("singleInstance", false, 2));
+        let (graph, session) = as_lena(vec![theirs(), theirs()]).await;
+        let mut arguments = json!({"event_id": "e1", "reminder_minutes_before_start": 30});
+        let out = session.expect("update_event", arguments.clone()).await;
+        assert_eq!(out["attendeesNotified"], json!(false));
+        assert_eq!(
+            graph.seen()[1].json(),
+            json!({"isReminderOn": true, "reminderMinutesBeforeStart": 30})
+        );
+        arguments["location"] = json!("Room 4");
+        let (graph, session) = as_lena(vec![theirs()]).await;
+        assert!(session.call("update_event", arguments).await.is_err());
+        assert_eq!(graph.methods(), vec!["GET"]);
     }
 
     #[tokio::test]
