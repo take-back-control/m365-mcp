@@ -76,6 +76,13 @@ pub struct SetAutomaticRepliesParams {
     pub time_zone: Option<String>,
 }
 
+/// What `set_automatic_replies` promises to keep when it is left out.
+const KEPT_REPLY_FIELDS: &[&str] = &[
+    "externalAudience",
+    "internalReplyMessage",
+    "externalReplyMessage",
+];
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateMailboxSettingsParams {
@@ -123,7 +130,21 @@ impl M365McpService {
         ctx: RequestContext<RoleServer>,
         Parameters(params): Parameters<SetAutomaticRepliesParams>,
     ) -> Result<rmcp::model::CallToolResult, ErrorData> {
-        let body = automatic_replies_body(&params)?;
+        let mut body = automatic_replies_body(&params)?;
+        if let Some(replies) = body["automaticRepliesSetting"].as_object_mut()
+            && KEPT_REPLY_FIELDS
+                .iter()
+                .any(|name| !replies.contains_key(*name))
+        {
+            // Graph does not say what becomes of the ones left out.
+            let current = self.get(&ctx, SETTINGS_PATH).await?;
+            for name in KEPT_REPLY_FIELDS {
+                let value = &current["automaticRepliesSetting"][*name];
+                if !value.is_null() {
+                    replies.entry(*name).or_insert_with(|| value.clone());
+                }
+            }
+        }
         let updated = self
             .write(&ctx, Method::PATCH, SETTINGS_PATH, Some(body))
             .await
@@ -484,12 +505,14 @@ mod tests {
                     .await
                     .unwrap_or_else(|error| panic!("{tool} as {who}: {error}"));
                 let seen = graph.seen();
-                assert_eq!(seen.len(), 1, "{tool}: {seen:?}");
-                assert_eq!(seen[0].method, "PATCH", "{tool}");
-                assert_eq!(
-                    seen[0].target, "/v1.0/me/mailboxSettings",
-                    "{tool} as {who}"
-                );
+                // One read first where fields are left out.
+                assert_eq!(seen.last().unwrap().method, "PATCH", "{tool}");
+                for request in &seen {
+                    assert_eq!(
+                        request.target, "/v1.0/me/mailboxSettings",
+                        "{tool} as {who}"
+                    );
+                }
             }
         }
     }
@@ -558,14 +581,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn turning_replies_off_sends_only_the_status() {
-        let (graph, session) = family_stub(vec![(200, documented())], None, Some(JORDAN), ON).await;
+    async fn texts_and_audience_that_are_left_out_are_kept() {
+        let answers = vec![(200, documented()), (200, documented())];
+        let (graph, session) = family_stub(answers, None, Some(JORDAN), ON).await;
         session
             .expect("set_automatic_replies", json!({"status": "disabled"}))
             .await;
+        let old = &documented()["automaticRepliesSetting"];
         assert_eq!(
-            graph.seen()[0].json(),
-            json!({"automaticRepliesSetting": {"status": "disabled"}})
+            graph.seen()[1].json(),
+            json!({"automaticRepliesSetting": {
+                "status": "disabled",
+                "externalAudience": old["externalAudience"],
+                "internalReplyMessage": old["internalReplyMessage"],
+                "externalReplyMessage": old["externalReplyMessage"],
+            }})
         );
     }
 
@@ -715,14 +745,15 @@ mod tests {
 
     #[tokio::test]
     async fn an_unconfirmed_settings_write_is_unknown_and_not_retried() {
-        let (graph, session) = family_stub(vec![(502, json!({}))], None, Some(JORDAN), ON).await;
+        let answers = vec![(200, documented()), (502, json!({}))];
+        let (graph, session) = family_stub(answers, None, Some(JORDAN), ON).await;
         let error = session
             .call("set_automatic_replies", json!({"status": "disabled"}))
             .await
             .unwrap_err();
         assert!(error.contains("outcome is unknown"), "{error}");
         assert!(error.contains("get_mailbox_settings"), "{error}");
-        assert_eq!(graph.seen().len(), 1, "retried: {:?}", graph.seen());
+        assert_eq!(graph.seen().len(), 2, "retried: {:?}", graph.seen());
     }
 
     /// A reply goes to strangers, so no markup survives into it.

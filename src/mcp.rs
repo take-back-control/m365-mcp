@@ -699,9 +699,10 @@ pub struct DriveParams {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ListItemsParams {
-    /// Drive id from `sharepoint_list_drives` or `sharepoint_get_my_onedrive`.
+    /// Drive id from `sharepoint_list_drives` or `sharepoint_get_my_onedrive`, or the `driveId` of
+    /// a hit in `search_files`.
     pub drive_id: String,
-    /// Folder item id from `sharepoint_list_items`. Omit for the drive root.
+    /// The `id` of a folder in `sharepoint_list_items` or `search_files`. Omit for the drive root.
     pub folder_id: Option<String>,
     /// Items per page, 1 to 200, default 100.
     #[schemars(range(min = 1, max = sharepoint::MAX_TOP), extend("default" = sharepoint::DEFAULT_TOP))]
