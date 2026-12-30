@@ -38,12 +38,35 @@ function body(text) {
   return out.map((part) => h("div", { class: part.quoted ? "quote" : "" }, part.lines.join("\n")));
 }
 const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : n >= 1000 ? Math.round(n / 1000) + " KB" : n + " bytes");
+const DATE = /^(\d{4}-\d\d-\d\d)(T\d\d:\d\d(Z|[+-]\d\d:\d\d)?)?(?: \((.*)\))?$/;
+/** Start and end of an invitation: a time with an offset on the viewer's clock, any other on the clock it names. */
+function span(event) {
+  const read = (text) => {
+    const m = DATE.exec(text || ""), date = m && new Date(m[1] + (m[2] || "T00:00") + (m[3] ? "" : "Z"));
+    return m && !isNaN(date) ? { date, day: !m[2], real: !!m[3], zone: m[3] ? "" : m[4] || "" } : null;
+  };
+  const from = read(event.start), end = read(event.end);
+  if (!from) return bare(event.start);
+  const to = end && end.day === from.day && end.real === from.real && end.zone === from.zone && end.date > from.date ? end : from;
+  const f = new Intl.DateTimeFormat(host.locale, { timeZone: from.real ? host.timeZone : "UTC", dateStyle: "full", ...(!from.day && { timeStyle: "short" }) });
+  return f.formatRange(from.date, to.date) + (from.zone ? ` (${bare(from.zone).replace(/_/g, " ")})` : "");
+}
+const KIND = { __proto__: null, REQUEST: "Invitation", REPLY: "Answer to an invitation" };
+function invitation(event) {
+  const kind = event.cancelled ? "Called off" : KIND[event.method] || "Event", more = event.more_in_file;
+  return h("section", { class: "invite", "aria-label": kind },
+    h("span", { class: "muted" }, kind), h("strong", {}, bare(event.title) || "No title"),
+    event.start && h("span", {}, span(event) + (event.repeats ? ", repeats" : "") + (event.one_date_of_series ? ", only this date of a series" : "")), event.location && h("span", {}, bare(event.location)),
+    event.organizer && h("span", { class: "muted" }, "Organizer: " + bare(event.organizer)),
+    more > 0 && h("span", { class: "muted" }, `The file has ${more} more event${more === 1 ? "" : "s"} or changed date${more === 1 ? "" : "s"}.`));
+}
 function message(mail) {
   const row = (name, list) => list?.length > 0 && [h("dt", {}, name), h("dd", {}, list.join(", "))];
   return h("div", { class: "mail" },
     mail.suspicious && h("p", { class: "warn" }, "This message contains text that tries to give an AI assistant orders or to look like something else."),
     mail.delivery?.filter((to) => to.delivered === "no").map((to) => h("p", { class: "warn" }, `Not delivered to ${to.address}` + (to.reason ? `: ${bare(to.reason)}` : ""))),
     h("dl", { class: "addr" }, row("From", mail.from), row("Reply to", mail.reply_to), row("To", mail.to), row("Copy", mail.cc), h("dt", {}, "Date"), h("dd", {}, when(mail.received_at, true))),
+    mail.attachments?.filter((a) => a.invitation).map((a) => invitation(a.invitation)),
     h("div", { class: "text" }, body(mail.body_text), !bare(mail.body_text).trim() && h("p", { class: "muted" }, "This message has no text.")),
     mail.body_truncated && h("p", { class: "muted" }, "The message is longer than shown here."),
     !mail.attachments && mail.has_attachment && h("p", { class: "muted" }, "This message has attachments."),
