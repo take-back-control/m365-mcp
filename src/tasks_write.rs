@@ -15,7 +15,7 @@ use rmcp::{ErrorData, schemars, tool, tool_router};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::delegate::write_error;
+use crate::delegate::{recurrence_pattern, write_error};
 use crate::mcp::{M365McpService, require_nonempty, structured};
 use crate::tasks::{known_status, lists_path, task_detail, task_path, tasks_path};
 use crate::untrusted::Untrusted;
@@ -59,6 +59,20 @@ pub struct CreateTaskParams {
     pub importance: Option<String>,
     /// `notStarted` (default), `inProgress`, `completed`, `waitingOnOthers` or `deferred`.
     pub status: Option<String>,
+    /// Makes the task repeat from its `due` day on, without end. Needs `due`.
+    pub recurrence: Option<TaskRecurrence>,
+}
+
+/// How a task repeats from its `due` day.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskRecurrence {
+    /// `daily`, `weekly`, `monthly` or `yearly` (the last two on the day of `due`).
+    pub frequency: String,
+    /// Every how many days, weeks, months or years, 1 to 99. Default 1.
+    pub interval: Option<u32>,
+    /// Only with `weekly`: `monday` to `sunday`. Defaults to the weekday of `due`.
+    pub days_of_week: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -85,6 +99,11 @@ pub struct UpdateTaskParams {
     pub importance: Option<String>,
     /// `notStarted`, `inProgress`, `completed`, `waitingOnOthers` or `deferred`.
     pub status: Option<String>,
+    /// Makes the task repeat from its `due` day on, without end. Needs `due`.
+    pub recurrence: Option<TaskRecurrence>,
+    /// True ends the repetition; `recurring` in the answer says whether it did. Not with
+    /// `recurrence`.
+    pub clear_recurrence: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -171,6 +190,8 @@ impl M365McpService {
             time_zone: params.time_zone.as_deref(),
             importance: params.importance.as_deref(),
             status: params.status.as_deref(),
+            recurrence: params.recurrence.as_ref(),
+            clear_recurrence: false,
         })?;
         let created = self
             .write(&ctx, Method::POST, &tasks_path(&params.list_id), Some(body))
@@ -215,11 +236,14 @@ impl M365McpService {
             time_zone: params.time_zone.as_deref(),
             importance: params.importance.as_deref(),
             status: params.status.as_deref(),
+            recurrence: params.recurrence.as_ref(),
+            clear_recurrence: params.clear_recurrence.unwrap_or(false),
         })?;
         if body.as_object().is_none_or(Map::is_empty) {
             return Err(ErrorData::invalid_params(
                 "nothing to change: give at least one of title, body, due, clear_due, \
-                 reminder_at, clear_reminder, importance or status",
+                 reminder_at, clear_reminder, importance, status, recurrence or \
+                 clear_recurrence",
                 None,
             ));
         }
@@ -281,6 +305,37 @@ struct Changes<'a> {
     time_zone: Option<&'a str>,
     importance: Option<&'a str>,
     status: Option<&'a str>,
+    recurrence: Option<&'a TaskRecurrence>,
+    clear_recurrence: bool,
+}
+
+/// Graph's `patternedRecurrence` of a task, or `null` to end it.
+fn recurrence(changes: &Changes<'_>) -> Result<Option<Value>, ErrorData> {
+    let Some(wanted) = changes.recurrence else {
+        return Ok(changes.clear_recurrence.then_some(Value::Null));
+    };
+    let invalid = |message: &'static str| ErrorData::invalid_params(message, None);
+    if changes.clear_recurrence {
+        return Err(invalid("give recurrence or clear_recurrence, not both"));
+    }
+    let due = changes
+        .due
+        .ok_or_else(|| invalid("recurrence starts on the due day, so due is required with it"))?;
+    let start = local(due, "due", true)?
+        .parse::<chrono::NaiveDateTime>()
+        .map_err(|_| invalid("due is no date"))?
+        .date();
+    let pattern = recurrence_pattern(
+        &wanted.frequency,
+        &["daily", "weekly", "monthly", "yearly"],
+        wanted.interval,
+        wanted.days_of_week.as_deref(),
+        start,
+    )?;
+    Ok(Some(json!({
+        "pattern": pattern,
+        "range": { "type": "noEnd", "startDate": start },
+    })))
 }
 
 /// The Graph body, every value checked before anything is sent.
@@ -351,6 +406,9 @@ fn task_fields(changes: &Changes<'_>) -> Result<Value, ErrorData> {
     }
     if changes.clear_reminder {
         body.insert("isReminderOn".to_owned(), json!(false));
+    }
+    if let Some(recurrence) = recurrence(changes)? {
+        body.insert("recurrence".to_owned(), recurrence);
     }
     if let Some(raw) = changes.importance {
         let importance = ["low", "normal", "high"]
@@ -576,6 +634,44 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_task_repeats_from_its_due_day() {
+        for (recurrence, pattern) in [
+            (
+                json!({"frequency": "weekly"}),
+                json!({"type": "weekly", "interval": 1, "daysOfWeek": ["thursday"], "firstDayOfWeek": "sunday"}),
+            ),
+            (
+                json!({"frequency": "yearly", "interval": 2}),
+                json!({"type": "absoluteYearly", "interval": 2, "dayOfMonth": 12, "month": 11}),
+            ),
+        ] {
+            let mut stored = task();
+            stored["recurrence"] = json!({"pattern": pattern, "range": {"type": "noEnd"}});
+            let (graph, session) =
+                family_stub(vec![(201, stored)], None, Some(JORDAN), TASKS).await;
+            let out = session
+                .expect(
+                    "create_task",
+                    json!({
+                        "list_id": "L", "title": "x", "due": "2026-11-12", "time_zone": "UTC",
+                        "recurrence": recurrence,
+                    }),
+                )
+                .await;
+            assert_eq!(
+                graph.seen()[0].json()["recurrence"],
+                json!({"pattern": pattern, "range": {"type": "noEnd", "startDate": "2026-11-12"}})
+            );
+            assert_eq!(out["recurring"], json!(true));
+            assert_eq!(out["recurrence"]["pattern"], pattern);
+        }
+        let (graph, session) = family_stub(vec![(200, task())], None, Some(JORDAN), TASKS).await;
+        let stop = json!({"list_id": "L", "task_id": "T", "clear_recurrence": true});
+        session.expect("update_task", stop).await;
+        assert_eq!(graph.seen()[0].json(), json!({"recurrence": null}));
+    }
+
     /// Bad input is refused before Graph is asked, and no write takes a user.
     #[tokio::test]
     async fn a_bad_task_write_is_refused_before_any_write() {
@@ -607,6 +703,14 @@ mod tests {
                 json!({"list_id": "L", "title": "x", "importance": "urgent"}),
             ),
             ("update_task", json!({"list_id": "L", "task_id": "T"})),
+            (
+                "update_task",
+                json!({"list_id": "L", "task_id": "T", "recurrence": {"frequency": "daily"}}),
+            ),
+            (
+                "create_task",
+                json!({"list_id": "L", "title": "x", "due": "2026-11-12", "time_zone": "UTC", "recurrence": {"frequency": "hourly"}}),
+            ),
             (
                 "update_task",
                 json!({"list_id": "L", "task_id": "T", "clear_due": true, "due": "2026-11-12", "time_zone": "UTC"}),

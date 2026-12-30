@@ -7,6 +7,9 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 ### Added
 
 - `list_events`, `list_event_instances` and `get_event` say how many minutes before the start an event reminds you, in `reminderMinutesBeforeStart`. The calendar view marks such an event with a bell and names the time when it is open.
+- `create_event` and `update_event` set the reminder with `reminder_minutes_before_start` or turn it off with `clear_reminder`.
+- `create_task` and `update_task` make a task repeat with `recurrence`: daily, weekly, monthly or yearly from its due day, without end. `clear_recurrence` ends it. `get_task` shows how a task repeats.
+- `create_page` and `append_to_page` write a table in OneNote with `table`.
 
 ### Fixed
 

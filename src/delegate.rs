@@ -77,6 +77,8 @@ const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// Safety bounds chosen here, not documented Graph limits.
 const MAX_INTERVAL: u32 = 99;
 const MAX_OCCURRENCES: u32 = 999;
+/// The longest time before an event that is taken for a reminder.
+const MAX_REMINDER_MINUTES: u32 = 4 * 7 * 24 * 60;
 const SELECT_EVENT_GUARD: &str = "id,subject,type,isOrganizer,isCancelled,attendees,\
      seriesMasterId,organizer,allowNewTimeProposals,isOnlineMeeting,isAllDay,start,end";
 
@@ -263,6 +265,10 @@ pub struct CreateEventParams {
     pub online_meeting: Option<bool>,
     /// Makes the event a series.
     pub recurrence: Option<Recurrence>,
+    /// Minutes before the start, 0 to 40320 (4 weeks). Omit for the calendar's usual reminder.
+    pub reminder_minutes_before_start: Option<u32>,
+    /// `true` for no reminder. Not with `reminder_minutes_before_start`.
+    pub clear_reminder: Option<bool>,
 }
 
 /// How the event repeats from its `start`. Needs `until` or `count`, not both.
@@ -303,6 +309,10 @@ pub struct UpdateEventParams {
     pub notify_attendees: Option<bool>,
     /// Must be `true` when `event_id` is a series master.
     pub apply_to_series: Option<bool>,
+    /// Minutes before the start, 0 to 40320 (4 weeks).
+    pub reminder_minutes_before_start: Option<u32>,
+    /// `true` turns the reminder off. Not with `reminder_minutes_before_start`.
+    pub clear_reminder: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -1827,33 +1837,63 @@ fn window(start: &str, end: &str, time_zone: &str, all_day: bool) -> Result<Valu
     }))
 }
 
-/// Graph's `patternedRecurrence`. The range starts on the day of `start`, as
-/// Graph requires, and carries only the properties its type uses.
-fn recurrence_fields(
-    recurrence: &Recurrence,
+/// Puts the reminder that was asked for into `fields`.
+fn add_reminder(
+    fields: &mut Value,
+    minutes: Option<u32>,
+    clear: Option<bool>,
+) -> Result<(), ErrorData> {
+    match (minutes, clear == Some(true)) {
+        (None, false) => {}
+        (None, true) => fields["isReminderOn"] = json!(false),
+        (Some(minutes), false) if minutes <= MAX_REMINDER_MINUTES => {
+            fields["isReminderOn"] = json!(true);
+            fields["reminderMinutesBeforeStart"] = json!(minutes);
+        }
+        (Some(minutes), false) => {
+            return Err(ErrorData::invalid_params(
+                format!(
+                    "reminder_minutes_before_start must be 0 to {MAX_REMINDER_MINUTES}, not {minutes}"
+                ),
+                None,
+            ));
+        }
+        (Some(_), true) => {
+            return Err(ErrorData::invalid_params(
+                "give reminder_minutes_before_start or clear_reminder, not both",
+                None,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The `pattern` of Graph's `patternedRecurrence`, for one of the `allowed`
+/// frequencies. Monthly and yearly repeat on the day of `start`.
+pub fn recurrence_pattern(
+    frequency: &str,
+    allowed: &[&'static str],
+    interval: Option<u32>,
+    days_of_week: Option<&[String]>,
     start: chrono::NaiveDate,
 ) -> Result<Value, ErrorData> {
     let invalid = |message: String| ErrorData::invalid_params(message, None);
-    let interval = recurrence.interval.unwrap_or(1);
+    let interval = interval.unwrap_or(1);
     if !(1..=MAX_INTERVAL).contains(&interval) {
         return Err(invalid(format!(
             "interval must be 1 to {MAX_INTERVAL}, not {interval}"
         )));
     }
-    let frequency = one_of(
-        &recurrence.frequency,
-        &["daily", "weekly", "monthly"],
-        "frequency",
-    )?;
-    if frequency != "weekly" && recurrence.days_of_week.is_some() {
+    let frequency = one_of(frequency, allowed, "frequency")?;
+    if frequency != "weekly" && days_of_week.is_some() {
         return Err(invalid(format!(
             "days_of_week applies to weekly only, and frequency is {frequency}"
         )));
     }
-    let pattern = match frequency {
+    Ok(match frequency {
         "weekly" => {
             let mut days = Vec::new();
-            for day in recurrence.days_of_week.iter().flatten() {
+            for day in days_of_week.into_iter().flatten() {
                 let day = one_of(day, DAYS, "each of days_of_week")?.to_owned();
                 if !days.contains(&day) {
                     days.push(day);
@@ -1872,8 +1912,30 @@ fn recurrence_fields(
         "monthly" => {
             json!({ "type": "absoluteMonthly", "interval": interval, "dayOfMonth": start.day() })
         }
+        "yearly" => json!({
+            "type": "absoluteYearly",
+            "interval": interval,
+            "dayOfMonth": start.day(),
+            "month": start.month(),
+        }),
         _ => json!({ "type": "daily", "interval": interval }),
-    };
+    })
+}
+
+/// Graph's `patternedRecurrence`. The range starts on the day of `start`, as
+/// Graph requires, and carries only the properties its type uses.
+fn recurrence_fields(
+    recurrence: &Recurrence,
+    start: chrono::NaiveDate,
+) -> Result<Value, ErrorData> {
+    let invalid = |message: String| ErrorData::invalid_params(message, None);
+    let pattern = recurrence_pattern(
+        &recurrence.frequency,
+        &["daily", "weekly", "monthly"],
+        recurrence.interval,
+        recurrence.days_of_week.as_deref(),
+        start,
+    )?;
     let range = match (recurrence.until.as_deref(), recurrence.count) {
         (Some(until), None) => {
             let last = until.parse::<chrono::NaiveDate>().map_err(|_| {
@@ -1915,6 +1977,11 @@ fn new_event_fields(params: &CreateEventParams) -> Result<(Value, bool), ErrorDa
         let start = event_time(&params.start, "start", all_day)?.date();
         fields["recurrence"] = recurrence_fields(recurrence, start)?;
     }
+    add_reminder(
+        &mut fields,
+        params.reminder_minutes_before_start,
+        params.clear_reminder,
+    )?;
     if params.online_meeting == Some(true) {
         fields["isOnlineMeeting"] = json!(true);
         fields["onlineMeetingProvider"] = json!("teamsForBusiness");
@@ -2027,10 +2094,15 @@ fn event_update_fields(params: &UpdateEventParams) -> Result<Value, ErrorData> {
     if let Some(location) = &params.location {
         fields["location"] = json!({ "displayName": location });
     }
+    add_reminder(
+        &mut fields,
+        params.reminder_minutes_before_start,
+        params.clear_reminder,
+    )?;
     if !moves && fields.as_object().is_none_or(Map::is_empty) {
         return Err(ErrorData::invalid_params(
-            "nothing to change: give at least one of subject, body, location, or start and \
-             time_zone",
+            "nothing to change: give at least one of subject, body, location, \
+             reminder_minutes_before_start, clear_reminder, or start and time_zone",
             None,
         ));
     }
@@ -3265,6 +3337,51 @@ pub mod tests {
         session.expect("create_event", base).await;
         let sent = graph.seen()[0].json();
         assert!(sent.get("recurrence").is_none() && sent.get("isOnlineMeeting").is_none());
+    }
+
+    #[tokio::test]
+    async fn the_reminder_of_an_event_is_set_and_turned_off() {
+        let base = json!({
+            "subject": "x", "start": "2027-01-13T09:00:00", "end": "2027-01-13T09:30:00",
+            "time_zone": "Europe/Berlin",
+        });
+        for (asked, on, minutes) in [
+            (
+                json!({"reminder_minutes_before_start": 0}),
+                json!(true),
+                json!(0),
+            ),
+            (
+                json!({"reminder_minutes_before_start": 1440}),
+                json!(true),
+                json!(1440),
+            ),
+            (json!({"clear_reminder": true}), json!(false), Value::Null),
+            (json!({"clear_reminder": false}), Value::Null, Value::Null),
+        ] {
+            let stored = || (200, event("singleInstance", true, 0));
+            let (graph, session) = as_lena(vec![stored(), stored(), stored()]).await;
+            let mut created = base.clone();
+            let mut changed = json!({"event_id": "e1", "location": "Room 4"});
+            for (key, value) in asked.as_object().unwrap() {
+                created[key] = value.clone();
+                changed[key] = value.clone();
+            }
+            session.expect("create_event", created).await;
+            session.expect("update_event", changed).await;
+            for sent in [graph.seen()[0].json(), graph.seen()[2].json()] {
+                assert_eq!(sent["isReminderOn"], on, "{asked}");
+                assert_eq!(sent["reminderMinutesBeforeStart"], minutes, "{asked}");
+            }
+        }
+        let (graph, session) = as_lena(vec![]).await;
+        for wrong in [
+            json!({"event_id": "e1", "reminder_minutes_before_start": 40321}),
+            json!({"event_id": "e1", "reminder_minutes_before_start": 5, "clear_reminder": true}),
+        ] {
+            assert!(session.call("update_event", wrong).await.is_err());
+        }
+        assert!(graph.seen().is_empty());
     }
 
     #[tokio::test]

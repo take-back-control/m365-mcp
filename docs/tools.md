@@ -139,7 +139,7 @@ so a delegate manages their own tasks, never the principal's.
 | `list_tasks` | `GET /me/todo/lists/{id}/tasks`, `$top` | paged; `status` `open` sends `$filter=status ne 'completed'`, a single status `status eq '…'`; `due_before` is applied here to each page |
 | `get_task` | `GET /me/todo/lists/{id}/tasks/{id}` | body as wrapped text, capped 20000 chars |
 | `create_task_list` | `POST /me/todo/lists` | write |
-| `create_task` | `POST /me/todo/lists/{id}/tasks` | write; `due` (date or local time) and `reminder_at` need `time_zone` |
+| `create_task` | `POST /me/todo/lists/{id}/tasks` | write; `due` (date or local time) and `reminder_at` need `time_zone`; `recurrence` needs `due` |
 | `update_task` | `PATCH /me/todo/lists/{id}/tasks/{id}` | write; title, body, due/`clear_due`, reminder/`clear_reminder`, importance, status (`completed` marks it done) |
 | `delete_task` | `DELETE /me/todo/lists/{id}/tasks/{id}` | write |
 
@@ -421,8 +421,8 @@ notebooks, `Notes.ReadWrite.All`.
 | `list_notebook_sections` | Sections of one notebook, paged |
 | `list_section_pages` | Pages of one section, `top` 1–100 (default 20), paged |
 | `get_page_content` | One page as plain text reduced from its HTML, wrapped, in 32 Ki-character windows (`text_offset` / `textNextOffset`) |
-| `create_page` | New page from a plain-text title and body; every line a paragraph, all markup escaped, sent as `text/html` |
-| `append_to_page` | Appends escaped plain-text paragraphs to the page body (one `append` command on `body`) |
+| `create_page` | New page from a plain-text title and body, and a `table` of plain-text cells; every line a paragraph, all markup escaped, sent as `text/html` |
+| `append_to_page` | Appends escaped plain-text paragraphs and a `table` to the page body (one `append` command on `body`) |
 
 ## To Do checklists and links (part of `M365_MCP_TASKS=on`)
 

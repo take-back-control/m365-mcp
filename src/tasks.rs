@@ -329,6 +329,9 @@ pub fn summarize_task(task: &Value) -> Value {
 pub fn task_detail(task: &Value) -> Value {
     let mut untrusted = Untrusted::default();
     let mut output = task_fields(task, &mut untrusted);
+    if let Some(recurrence) = task.get("recurrence").filter(|value| !value.is_null()) {
+        output["recurrence"] = recurrence.clone();
+    }
     let categories: Vec<Value> = task
         .get("categories")
         .and_then(Value::as_array)
