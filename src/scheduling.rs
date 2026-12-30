@@ -86,7 +86,7 @@ const MAX_EVENT_ID_CHARS: usize = 512;
 
 const SELECT_INSTANCE: &str = "id,subject,bodyPreview,start,end,location,organizer,isAllDay,\
 type,seriesMasterId,isCancelled,isOrganizer,isReminderOn,reminderMinutesBeforeStart,\
-responseStatus,webLink";
+responseStatus,showAs,webLink";
 /// Never `contentBytes`: an attachment list returns every file's bytes unless
 /// told otherwise.
 const SELECT_ATTACHMENT: &str = "id,name,contentType,size,isInline,lastModifiedDateTime";

@@ -3673,6 +3673,7 @@ pub fn summarize_event(event: &Value) -> Value {
         "isOrganizer",
         "hideAttendees",
         "responseStatus",
+        "showAs",
         "recurrence",
         "createdDateTime",
         "lastModifiedDateTime",

@@ -79,6 +79,8 @@ pub const MAX_INTERVAL: u32 = 99;
 const MAX_OCCURRENCES: u32 = 999;
 /// The longest time before an event that is taken for a reminder.
 const MAX_REMINDER_MINUTES: u32 = 4 * 7 * 24 * 60;
+/// Graph's `showAs` without `unknown`, which nobody would set.
+const SHOW_AS: [&str; 5] = ["free", "tentative", "busy", "oof", "workingElsewhere"];
 const SELECT_EVENT_GUARD: &str = "id,subject,type,isOrganizer,isCancelled,attendees,\
      seriesMasterId,organizer,allowNewTimeProposals,isOnlineMeeting,isAllDay,start,end";
 
@@ -269,6 +271,9 @@ pub struct CreateEventParams {
     pub reminder_minutes_before_start: Option<u32>,
     /// `true` for no reminder. Not with `reminder_minutes_before_start`.
     pub clear_reminder: Option<bool>,
+    /// How others see the time: `free`, `tentative`, `busy`, `oof` (out of office) or
+    /// `workingElsewhere`. Omit for Outlook's default.
+    pub show_as: Option<String>,
 }
 
 /// How the event repeats from its `start`. Needs `until` or `count`, not both.
@@ -313,6 +318,9 @@ pub struct UpdateEventParams {
     pub reminder_minutes_before_start: Option<u32>,
     /// `true` turns the reminder off. Not with `reminder_minutes_before_start`.
     pub clear_reminder: Option<bool>,
+    /// How others see the time: `free`, `tentative`, `busy`, `oof` (out of office) or
+    /// `workingElsewhere`.
+    pub show_as: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -1878,6 +1886,14 @@ fn add_reminder(
     Ok(())
 }
 
+fn add_show_as(fields: &mut Value, show_as: Option<&str>) -> Result<(), ErrorData> {
+    if let Some(show_as) = show_as {
+        let known = crate::mailbox_settings_write::one_of(show_as, &SHOW_AS, "show_as")?;
+        fields["showAs"] = json!(known);
+    }
+    Ok(())
+}
+
 /// The `pattern` of Graph's `patternedRecurrence`, for one of the `allowed`
 /// frequencies. Monthly and yearly repeat on the day of `start`.
 pub fn recurrence_pattern(
@@ -1992,6 +2008,7 @@ fn new_event_fields(params: &CreateEventParams) -> Result<(Value, bool), ErrorDa
         params.reminder_minutes_before_start,
         params.clear_reminder,
     )?;
+    add_show_as(&mut fields, params.show_as.as_deref())?;
     if params.online_meeting == Some(true) {
         fields["isOnlineMeeting"] = json!(true);
         fields["onlineMeetingProvider"] = json!("teamsForBusiness");
@@ -2109,10 +2126,11 @@ fn event_update_fields(params: &UpdateEventParams) -> Result<Value, ErrorData> {
         params.reminder_minutes_before_start,
         params.clear_reminder,
     )?;
+    add_show_as(&mut fields, params.show_as.as_deref())?;
     if !moves && fields.as_object().is_none_or(Map::is_empty) {
         return Err(ErrorData::invalid_params(
             "nothing to change: give at least one of subject, body, location, \
-             reminder_minutes_before_start, clear_reminder, or start and time_zone",
+             reminder_minutes_before_start, clear_reminder, show_as, or start and time_zone",
             None,
         ));
     }
@@ -3391,6 +3409,33 @@ pub mod tests {
         ] {
             assert!(session.call("update_event", wrong).await.is_err());
         }
+        assert!(graph.seen().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_event_says_how_others_see_the_time() {
+        let mut away = event("singleInstance", true, 0);
+        away["showAs"] = json!("oof");
+        let stored = || (200, away.clone());
+        let (graph, session) = as_lena(vec![stored(), stored(), stored()]).await;
+        let created = json!({
+            "subject": "Away", "start": "2027-01-11", "end": "2027-01-16", "is_all_day": true,
+            "time_zone": "Asia/Singapore", "show_as": "OOF",
+        });
+        let out = session.expect("create_event", created.clone()).await;
+        assert_eq!(out["showAs"], "oof");
+        let changed = json!({"event_id": "e1", "show_as": "workingelsewhere"});
+        session.expect("update_event", changed).await;
+        assert_eq!(graph.seen()[0].json()["showAs"], "oof");
+        assert_eq!(
+            graph.seen()[2].json(),
+            json!({"showAs": "workingElsewhere"})
+        );
+        let (graph, session) = as_lena(vec![]).await;
+        let mut wrong = created;
+        wrong["show_as"] = json!("away");
+        let error = session.call("create_event", wrong).await.unwrap_err();
+        assert!(error.contains("workingElsewhere"), "{error}");
         assert!(graph.seen().is_empty());
     }
 

@@ -203,7 +203,8 @@ pub struct SharingLinkParams {
     #[serde(rename = "type")]
     pub link_type: String,
     /// Required: `organization` (anyone signed in to this tenant who has the link) or `users` (only
-    /// people who have or are given access). `anonymous` is refused.
+    /// people who have access already; the link gives none, `invite_to_item` does and emails
+    /// them). `anonymous` is refused.
     pub scope: String,
 }
 
@@ -943,8 +944,9 @@ fn file_write_error(error: &GraphError, check: &str) -> ErrorData {
             error.message
         )),
         Some(404) => invalid(format!(
-            "Microsoft Graph found no such drive, folder, item or worksheet for the signed-in user; it may \
-             not exist or may not be visible to them. Nothing was changed ({})",
+            "Microsoft Graph found no such drive, folder or item, or in a workbook no such worksheet or \
+             table, for the signed-in user; it may not exist or may not be visible to them. \
+             Nothing was changed ({})",
             error.message
         )),
         Some(409) => invalid(format!(
