@@ -5,7 +5,7 @@ const message365 = (m) => ({
   id: m.id, subject: bare(m.subject), from: m.from ? [person(m.from)] : [], to: (m.to || []).map(person), cc: (m.cc || []).map(person),
   received_at: m.received || m.sent, keywords: [m.isRead !== false && "$seen", m.importance === "high" && "$important", m.flag?.status === "flagged" && "$flagged"].filter(Boolean),
   preview: bare(m.preview), body_text: m.body === undefined ? undefined : bare(m.body), body_truncated: m.bodyTruncated, has_attachment: m.hasAttachments, suspicious: m.suspicious,
-  invitation: m.meeting && { method: m.meeting.kind === "meetingRequest" ? "REQUEST" : "REPLY", cancelled: m.meeting.kind === "meetingCancelled", title: m.subject, start: m.meeting.start, end: m.meeting.end, location: m.meeting.location, repeats: m.meeting.repeats, one_date_of_series: m.meeting.oneDateOfSeries },
+  invitation: m.meeting && { method: m.meeting.kind === "meetingRequest" ? "REQUEST" : /(Accepted|Declined)$/.test(m.meeting.kind) ? "REPLY" : undefined, out_of_date: m.meeting.outOfDate, cancelled: m.meeting.kind === "meetingCancelled", title: m.subject, start: m.meeting.start, end: m.meeting.end, location: m.meeting.location, repeats: m.meeting.repeats, one_date_of_series: m.meeting.oneDateOfSeries },
 });
 const source = {
   open: (id) => callTool("get_message", { message_id: id }).then(message365),
@@ -57,6 +57,7 @@ function invitation(event) {
   const kind = event.cancelled ? "Called off" : KIND[event.method] || "Event", more = event.more_in_file;
   return h("section", { class: "invite", "aria-label": kind },
     h("span", { class: "muted" }, kind), h("strong", {}, bare(event.title) || "No title"),
+    event.out_of_date && h("span", { class: "warn small" }, "A later update replaced this"),
     event.start && h("span", {}, span(event) + (event.repeats ? ", repeats" : "") + (event.one_date_of_series ? ", only this date of a series" : event.from_this_date_on ? ", this date of a series and all later ones" : "")), event.location && h("span", {}, bare(event.location)),
     event.organizer && h("span", { class: "muted" }, "Organizer: " + bare(event.organizer)),
     more > 0 && h("span", { class: "muted" }, `The file has ${more} more event${more === 1 ? "" : "s"} or changed date${more === 1 ? "" : "s"}.`));

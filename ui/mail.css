@@ -8,5 +8,6 @@
 .mail{padding:10px 6px 16px 24px}.mail .addr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:0 0 14px;font-size:13px}.mail dt{color:var(--fg2)}.mail dd{margin:0;overflow-wrap:anywhere}
 .text{white-space:pre-wrap;overflow-wrap:anywhere;max-width:72ch;line-height:1.55;user-select:text}.quote{color:var(--fg2);border-left:2px solid var(--line);padding-left:12px;margin:6px 0}
 .invite{display:grid;gap:2px;margin:0 0 14px;padding:10px 14px;max-width:72ch;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;font-size:14px}.invite>*{overflow-wrap:anywhere;min-width:0}.invite .muted{font-size:13px}
+.invite .warn{align-self:start;justify-self:start}
 .files{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}.files span{border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:13px;overflow-wrap:anywhere;min-width:0}
 @media (max-width:480px){.mail{padding-left:6px}}
