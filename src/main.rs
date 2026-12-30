@@ -27,6 +27,7 @@ mod mailbox_rules;
 mod mailbox_settings;
 mod mailbox_settings_write;
 mod mcp;
+mod meeting_message;
 mod meetings;
 mod meetings_more;
 mod meetings_write;

@@ -10,6 +10,7 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 - `create_event` and `update_event` set the reminder with `reminder_minutes_before_start` or turn it off with `clear_reminder`, also of an event somebody else organises.
 - `create_task` and `update_task` make a task repeat with `recurrence`: daily, weekly, monthly or yearly from its due day, without end or up to a date (`until`). `clear_recurrence` ends it. `list_tasks` and `get_task` show how a task repeats.
 - `create_page` and `append_to_page` write a table in OneNote with `table`.
+- `get_message` and the mail view show title, time and place of an invitation, a cancellation or an answer (`meeting`). Its `eventId` is what `respond_to_event` takes.
 
 ### Fixed
 
