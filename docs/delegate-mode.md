@@ -28,7 +28,7 @@ signed in) and directory lookups. The write tools:
 | `update_draft` | guard `GET`, then `PATCH /users/{principal}/messages/{draft}`: replaces the draft's own text, keeps the quote byte for byte, refreshes the marker; optional `subject`, `to`, `cc`; without `body` only those change |
 | `delete_draft` | guard `GET`, then `DELETE /users/{principal}/messages/{draft}` |
 | `adopt_draft` | lineage check (ledger record, `GET` of the old draft answering 404 or in Deleted Items, `GET` of the new one), then one `PATCH /users/{principal}/messages/{draft}` with `If-Match` that sets only the marker |
-| `create_event` / `update_event` / `delete_event` | `/users/{principal}/calendar/events[/{id}]`; organiser is the principal; `create_event` takes `recurrence` and `online_meeting` |
+| `create_event` / `update_event` / `delete_event` | `/users/{principal}/calendar/events[/{id}]`; organiser is the principal, except to change only the reminder; `create_event` takes `recurrence` and `online_meeting` |
 | `respond_to_event` | `POST /users/{principal}/calendar/events/{id}/accept` · `tentativelyAccept` · `decline` |
 | `send_chat_message` | `POST /chats/{id}/messages` — as the delegate, never as the principal. On its own router (`chat_send_router` in `teams_write.rs`), present on every delegate mount: without `M365_MCP_TEAMS_WRITE` only a configured actor may call it; with it, it is an own-account write that anybody signed in may use, as themselves |
 
@@ -123,8 +123,8 @@ read is logged and left untouched, and the ledger runs in memory.
   It never falls back to sending as the delegate.
 
 Event writes keep the earlier guards. An event the principal does not organise
-is refused for update and delete (`respond_to_event` answers invitations). A
-series master needs `apply_to_series: true`. Anything that would email
+is refused for update and delete (`respond_to_event` answers invitations). Only
+its reminder can change, which is the principal's own. A series master needs `apply_to_series: true`. Anything that would email
 attendees needs `notify_attendees: true`. `respond_to_event` requires an
 explicit `send_response`. Times are local with an explicit `time_zone`. Every
 write is sent once. A 5xx is reported as an unknown outcome, not retried.

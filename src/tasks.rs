@@ -300,7 +300,7 @@ fn summarize_list(list: &Value) -> Value {
 }
 
 fn task_fields(task: &Value, untrusted: &mut Untrusted) -> Value {
-    json!({
+    let mut output = json!({
         "id": field(task, "id"),
         "title": untrusted.text(task.get("title"), "title"),
         "status": field(task, "status"),
@@ -314,7 +314,11 @@ fn task_fields(task: &Value, untrusted: &mut Untrusted) -> Value {
         "recurring": task.get("recurrence").is_some_and(|recurrence| !recurrence.is_null()),
         "createdDateTime": field(task, "createdDateTime"),
         "lastModifiedDateTime": field(task, "lastModifiedDateTime"),
-    })
+    });
+    if let Some(recurrence) = task.get("recurrence").filter(|value| !value.is_null()) {
+        output["recurrence"] = recurrence.clone();
+    }
+    output
 }
 
 /// A task as a list returns it, without its body.
@@ -329,9 +333,6 @@ pub fn summarize_task(task: &Value) -> Value {
 pub fn task_detail(task: &Value) -> Value {
     let mut untrusted = Untrusted::default();
     let mut output = task_fields(task, &mut untrusted);
-    if let Some(recurrence) = task.get("recurrence").filter(|value| !value.is_null()) {
-        output["recurrence"] = recurrence.clone();
-    }
     let categories: Vec<Value> = task
         .get("categories")
         .and_then(Value::as_array)

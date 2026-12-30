@@ -59,7 +59,7 @@ pub struct CreateTaskParams {
     pub importance: Option<String>,
     /// `notStarted` (default), `inProgress`, `completed`, `waitingOnOthers` or `deferred`.
     pub status: Option<String>,
-    /// Makes the task repeat from its `due` day on, without end. Needs `due`.
+    /// Makes the task repeat from its `due` day on. Needs `due`.
     pub recurrence: Option<TaskRecurrence>,
 }
 
@@ -69,10 +69,13 @@ pub struct CreateTaskParams {
 pub struct TaskRecurrence {
     /// `daily`, `weekly`, `monthly` or `yearly` (the last two on the day of `due`).
     pub frequency: String,
-    /// Every how many days, weeks, months or years, 1 to 99. Default 1.
+    /// Every how many days, weeks (from Sunday on), months or years.
+    #[schemars(range(min = 1, max = crate::delegate::MAX_INTERVAL), extend("default" = 1))]
     pub interval: Option<u32>,
     /// Only with `weekly`: `monday` to `sunday`. Defaults to the weekday of `due`.
     pub days_of_week: Option<Vec<String>>,
+    /// Last day it can fall on, `2027-03-31`. Without it the task repeats without end.
+    pub until: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -99,7 +102,8 @@ pub struct UpdateTaskParams {
     pub importance: Option<String>,
     /// `notStarted`, `inProgress`, `completed`, `waitingOnOthers` or `deferred`.
     pub status: Option<String>,
-    /// Makes the task repeat from its `due` day on, without end. Needs `due`.
+    /// Makes the task repeat, or repeat in another way. Needs `due` in the same call, the first day
+    /// of the new repetition; a reminder does not move along, so give `reminder_at` too.
     pub recurrence: Option<TaskRecurrence>,
     /// True ends the repetition; `recurring` in the answer says whether it did. Not with
     /// `recurrence`.
@@ -332,10 +336,18 @@ fn recurrence(changes: &Changes<'_>) -> Result<Option<Value>, ErrorData> {
         wanted.days_of_week.as_deref(),
         start,
     )?;
-    Ok(Some(json!({
-        "pattern": pattern,
-        "range": { "type": "noEnd", "startDate": start },
-    })))
+    let range = if let Some(until) = &wanted.until {
+        let until: chrono::NaiveDate = until
+            .parse()
+            .map_err(|_| invalid("until must be a date like 2027-03-31"))?;
+        if until < start {
+            return Err(invalid("until is before the due day"));
+        }
+        json!({ "type": "endDate", "startDate": start, "endDate": until })
+    } else {
+        json!({ "type": "noEnd", "startDate": start })
+    };
+    Ok(Some(json!({ "pattern": pattern, "range": range })))
 }
 
 /// The Graph body, every value checked before anything is sent.
@@ -665,6 +677,23 @@ mod tests {
             );
             assert_eq!(out["recurring"], json!(true));
             assert_eq!(out["recurrence"]["pattern"], pattern);
+        }
+        let until = |day: &str| {
+            json!({
+                "list_id": "L", "title": "x", "due": "2026-11-12", "time_zone": "UTC",
+                "recurrence": {"frequency": "weekly", "until": day},
+            })
+        };
+        let (graph, session) = family_stub(vec![(201, task())], None, Some(JORDAN), TASKS).await;
+        session.expect("create_task", until("2027-03-31")).await;
+        assert_eq!(
+            graph.seen()[0].json()["recurrence"]["range"],
+            json!({"type": "endDate", "startDate": "2026-11-12", "endDate": "2027-03-31"})
+        );
+        for wrong in ["2026-11-11", "March"] {
+            let (graph, session) = family_stub(vec![], None, Some(JORDAN), TASKS).await;
+            assert!(session.call("create_task", until(wrong)).await.is_err());
+            assert!(graph.seen().is_empty());
         }
         let (graph, session) = family_stub(vec![(200, task())], None, Some(JORDAN), TASKS).await;
         let stop = json!({"list_id": "L", "task_id": "T", "clear_recurrence": true});

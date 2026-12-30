@@ -75,7 +75,7 @@ pub const DELEGATE_TOOLS: &[&str] = &[
 const MAX_RECIPIENTS: usize = 100;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// Safety bounds chosen here, not documented Graph limits.
-const MAX_INTERVAL: u32 = 99;
+pub const MAX_INTERVAL: u32 = 99;
 const MAX_OCCURRENCES: u32 = 999;
 /// The longest time before an event that is taken for a reminder.
 const MAX_REMINDER_MINUTES: u32 = 4 * 7 * 24 * 60;
