@@ -1,6 +1,6 @@
-//! Plain text out of the documents people keep in OneDrive and SharePoint:
+//! Plain text out of the documents people keep in mail and drives:
 //! Word, Excel and PowerPoint (OOXML), OpenDocument, and PDF, so
-//! `sharepoint_read_file` can hand a reader the words in a file instead of
+//! a tool can hand a reader the words in a file instead of
 //! its bytes.
 //!
 //! # Why the parsing runs in a child process
@@ -9,7 +9,7 @@
 //! files written by anybody: PDF parsers in particular panic on malformed
 //! input. In-process, one such file would abort the server and every session
 //! on it. So the server never parses a document itself: it starts **this same
-//! binary** as `m365-mcp extract-text <format>`, with an empty environment,
+//! binary** as `extract-text <format>`, with an empty environment,
 //! the file on stdin, and a deadline of [`TIMEOUT`], and reads the text from
 //! stdout. A panic, a hang or a runaway allocation is that one file's
 //! failure, reported as such.
@@ -272,7 +272,7 @@ pub async fn run_child(
 // ---------------------------------------------------------------------------
 
 /// The extractor's entry point when this binary is started as
-/// `m365-mcp extract-text <format>`: `Some(exit status)`, or `None` when it
+/// `extract-text <format>`: `Some(exit status)`, or `None` when it
 /// was started as the server.
 pub fn child_main(args: &[String]) -> Option<i32> {
     use std::io::Write;
