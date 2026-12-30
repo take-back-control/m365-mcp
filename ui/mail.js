@@ -42,6 +42,7 @@ function message(mail) {
   const row = (name, list) => list?.length > 0 && [h("dt", {}, name), h("dd", {}, list.join(", "))];
   return h("div", { class: "mail" },
     mail.suspicious && h("p", { class: "warn" }, "This message contains text that tries to give an AI assistant orders or to look like something else."),
+    mail.delivery?.filter((to) => to.delivered === "no").map((to) => h("p", { class: "warn" }, `Not delivered to ${to.address}` + (to.reason ? `: ${bare(to.reason)}` : ""))),
     h("dl", { class: "addr" }, row("From", mail.from), row("Reply to", mail.reply_to), row("To", mail.to), row("Copy", mail.cc), h("dt", {}, "Date"), h("dd", {}, when(mail.received_at, true))),
     h("div", { class: "text" }, body(mail.body_text), !bare(mail.body_text).trim() && h("p", { class: "muted" }, "This message has no text.")),
     mail.body_truncated && h("p", { class: "muted" }, "The message is longer than shown here."),
@@ -82,9 +83,9 @@ start({
   input: (args) => { state.args = args; },
   result: (answer) => {
     const data = source.read(answer);
-    state.list = data.emails || data.results || [data]; state.single = !data.emails && !data.results; state.total = data.total; state.more = data.has_more && !(data.total > state.list.length);
+    state.list = data.emails || [data]; state.single = !data.emails; state.total = data.total; state.more = data.has_more && !(data.total > state.list.length);
     const thread = state.list.length > 1 && state.list.every((m) => m.body_text !== undefined && m.thread_id === state.list[0].thread_id);
-    state.title = data.title ? data.title : data.results ? "Search results" : thread ? state.list[0].subject || "Conversation" : "Messages";
+    state.title = data.title ? data.title : thread ? state.list[0].subject || "Conversation" : "Messages";
     if (thread) state.open = state.list[0].id; // newest first
     draw();
   },
