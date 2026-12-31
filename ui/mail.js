@@ -59,7 +59,7 @@ function invitation(event) {
   return h("section", { class: "invite", "aria-label": kind },
     h("span", { class: "muted" }, kind), h("strong", {}, bare(event.title) || "No title"),
     event.out_of_date && h("span", { class: "warn small" }, "A later update replaced this"),
-    ANSWER[event.answer] && h("span", {}, ANSWER[event.answer] + (event.answer_from ? ", says " + bare(event.answer_from) : "")),
+    ANSWER[event.answer] && h("span", {}, ANSWER[event.answer] + (event.delegated_to ? ": " + bare(event.delegated_to) : "") + (event.answer_from ? ", says " + bare(event.answer_from) : "") + (event.instead_of ? " in place of " + bare(event.instead_of) : "")),
     event.answer_not_from_sender && h("span", { class: "warn small" }, "Sent from another address"),
     event.start && h("span", {}, span(event) + (event.repeats ? ", repeats" : "") + (event.one_date_of_series ? ", only this date of a series" : event.from_this_date_on ? ", this date of a series and all later ones" : "")), event.location && h("span", {}, bare(event.location)),
     event.organizer && h("span", { class: "muted" }, "Organizer: " + bare(event.organizer)),
