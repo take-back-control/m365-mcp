@@ -924,7 +924,12 @@ impl M365McpService {
                 Some(404) => invalid(format!(
                     "Microsoft Graph found no such workbook, or does not take {function} with \
                      these arguments. If get_workbook_range can read the workbook, check the \
-                     names of the arguments"
+                     names of the arguments{}",
+                    if params.session.is_some() {
+                        "; or the session has ended: call without `session`"
+                    } else {
+                        ""
+                    }
                 )),
                 _ => read_error(&error),
             })?;
