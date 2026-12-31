@@ -401,7 +401,7 @@ reads and writes the delegate's Planner, never the principal's. Scopes: `Tasks.R
 | `list_plan_tasks` | Every task in one plan, paged |
 | `list_plan_buckets` | The buckets of one plan, paged |
 | `get_planner_task` | One task plus its details: description, checklist, references (all wrapped) |
-| `create_planner_task` | New task; `assign_to_me` assigns the caller (id from `GET /me`); `assignee_ids` assigns others and needs `notify_assignees: true`, because Planner tells them |
+| `create_planner_task` | New task; `assign_to_me` assigns the caller (id from `GET /me`); `assignee_ids` assigns others and needs `notify_assignees: true`, because Planner tells them; `description` is written right after the task is there, and `descriptionSaved` says whether that worked |
 | `update_planner_task` | Title, due / `clear_due`, `percent_complete` (100 completes), bucket, priority; reads the task first and sends its etag in `If-Match`, so a concurrent change is refused (412), never overwritten |
 
 `due` is RFC 3339 with an offset (sent in UTC) or a date (sent as 12:00 UTC on
@@ -498,7 +498,7 @@ under `/users/{principal}`), anybody else is still refused, and the
 
 `create_event` takes `recurrence` (daily, weekly or monthly, `interval`, weekly
 `days_of_week`, and `until` or `count`) and `online_meeting: true` for a Teams
-meeting.
+meeting. `optional_attendees` invites people who need not come.
 
 **It adds these tools:**
 

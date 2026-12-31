@@ -52,7 +52,7 @@ pub struct ReferenceParams {
     pub alias: Option<String>,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateDetailsParams {
     /// Planner task id.
@@ -133,6 +133,42 @@ pub struct UpdateCategoriesParams {
     pub categories: Map<String, Value>,
 }
 
+/// What a new task is described with.
+pub(super) fn description_body(description: String) -> Result<Value, ErrorData> {
+    details_body(&UpdateDetailsParams {
+        description: Some(description),
+        ..Default::default()
+    })
+}
+
+impl M365McpService {
+    /// Writes `body` unless somebody else changed the details in between.
+    pub(super) async fn write_details(
+        &self,
+        ctx: &RequestContext<RoleServer>,
+        task_id: &str,
+        mut body: Value,
+    ) -> Result<Value, ErrorData> {
+        let path = format!("{}/details", task_path(task_id)?);
+        let current = self.get(ctx, &path).await?;
+        fit_details(&mut body, &current)?;
+        let etag = etag(&current, "task details")?;
+        self.write_with(
+            ctx,
+            Method::PATCH,
+            &path,
+            Some(body),
+            None,
+            &[
+                ("If-Match", etag),
+                ("Prefer", "return=representation".to_owned()),
+            ],
+        )
+        .await
+        .map_err(|error| guarded(&error, "task details", "get_planner_task"))
+    }
+}
+
 #[tool_router(router = planner_board_router, vis = "pub")]
 impl M365McpService {
     #[tool(
@@ -152,25 +188,8 @@ impl M365McpService {
         ctx: RequestContext<RoleServer>,
         Parameters(params): Parameters<UpdateDetailsParams>,
     ) -> Result<rmcp::model::CallToolResult, ErrorData> {
-        let path = format!("{}/details", task_path(&params.task_id)?);
-        let mut body = details_body(&params)?;
-        let current = self.get(&ctx, &path).await?;
-        fit_details(&mut body, &current)?;
-        let etag = etag(&current, "task details")?;
-        let updated = self
-            .write_with(
-                &ctx,
-                Method::PATCH,
-                &path,
-                Some(body),
-                None,
-                &[
-                    ("If-Match", etag),
-                    ("Prefer", "return=representation".to_owned()),
-                ],
-            )
-            .await
-            .map_err(|error| guarded(&error, "task details", "get_planner_task"))?;
+        let body = details_body(&params)?;
+        let updated = self.write_details(&ctx, &params.task_id, body).await?;
         tracing::info!(tool = "update_planner_task_details", "graph write accepted");
         structured(json!({
             "taskId": params.task_id,

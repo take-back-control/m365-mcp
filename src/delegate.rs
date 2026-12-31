@@ -261,7 +261,9 @@ pub struct CreateEventParams {
     pub is_all_day: Option<bool>,
     /// Addresses; each is emailed an invitation. Needs `notify_attendees: true`.
     pub attendees: Option<Vec<String>>,
-    /// Must be `true` with `attendees`: they are emailed.
+    /// The same for people who need not come.
+    pub optional_attendees: Option<Vec<String>>,
+    /// Must be `true` with attendees of either kind: they are emailed.
     pub notify_attendees: Option<bool>,
     /// `true` adds a Teams meeting; the join link is in `onlineMeeting`.
     pub online_meeting: Option<bool>,
@@ -2024,38 +2026,48 @@ fn new_event_fields(params: &CreateEventParams) -> Result<(Value, bool), ErrorDa
     if let Some(location) = &params.location {
         fields["location"] = json!({ "displayName": location });
     }
-    let attendees = params.attendees.as_deref().unwrap_or_default();
-    if attendees.len() > MAX_RECIPIENTS {
+    let required = params.attendees.as_deref().unwrap_or_default();
+    let optional = params.optional_attendees.as_deref().unwrap_or_default();
+    let attendees = required.len() + optional.len();
+    if attendees > MAX_RECIPIENTS {
         return Err(ErrorData::invalid_params(
-            format!(
-                "{} attendees, over the limit of {MAX_RECIPIENTS}",
-                attendees.len()
-            ),
+            format!("{attendees} attendees, over the limit of {MAX_RECIPIENTS}"),
             None,
         ));
     }
-    if !attendees.is_empty() {
+    if let Some(twice) = optional
+        .iter()
+        .find(|one| required.iter().any(|other| other.eq_ignore_ascii_case(one)))
+    {
+        return Err(ErrorData::invalid_params(
+            format!("{twice:?} is in attendees and in optional_attendees: give each person once"),
+            None,
+        ));
+    }
+    if attendees > 0 {
         if !params.notify_attendees.unwrap_or(false) {
             return Err(refuse(
                 "create_event",
                 format!(
-                    "creating this event emails an invitation to each of its {} attendee(s) on \
-                     the calendar owner's behalf; pass notify_attendees: true only if that was asked \
-                     for, or create it without attendees",
-                    attendees.len()
+                    "creating this event emails an invitation to each of its {attendees} \
+                     attendee(s) on the calendar owner's behalf; pass notify_attendees: true only \
+                     if that was asked for, or create it without attendees"
                 ),
             ));
         }
-        let invited = addresses(attendees, "attendees")?
-            .into_iter()
-            .map(|mut attendee| {
-                attendee["type"] = json!("required");
-                attendee
-            })
-            .collect();
+        let mut invited = Vec::with_capacity(attendees);
+        for (people, field, kind) in [
+            (required, "attendees", "required"),
+            (optional, "optional_attendees", "optional"),
+        ] {
+            for mut attendee in addresses(people, field)? {
+                attendee["type"] = json!(kind);
+                invited.push(attendee);
+            }
+        }
         fields["attendees"] = Value::Array(invited);
     }
-    Ok((fields, !attendees.is_empty()))
+    Ok((fields, attendees > 0))
 }
 
 const fn whole_days(length: chrono::TimeDelta) -> chrono::TimeDelta {
@@ -3271,6 +3283,10 @@ pub mod tests {
 
         let mut confirmed = arguments;
         confirmed["notify_attendees"] = json!(true);
+        confirmed["optional_attendees"] = json!(["Nat@example.com"]);
+        let error = session.call("create_event", confirmed.clone()).await;
+        assert!(error.unwrap_err().contains("give each person once"));
+        confirmed["optional_attendees"] = json!(["ann@example.com"]);
         let out = session.expect("create_event", confirmed).await;
         let seen = graph.seen();
         assert_eq!(seen[0].method, "POST");
@@ -3278,6 +3294,13 @@ pub mod tests {
         assert_eq!(
             seen[0].json()["start"],
             json!({"dateTime": "2026-10-08T12:30:00", "timeZone": "Asia/Singapore"})
+        );
+        assert_eq!(
+            seen[0].json()["attendees"],
+            json!([
+                {"emailAddress": {"address": "nat@example.com"}, "type": "required"},
+                {"emailAddress": {"address": "ann@example.com"}, "type": "optional"},
+            ])
         );
         assert_eq!(out["attendeesNotified"], json!(true));
         assert_eq!(out["calendarOwner"], json!(JORDAN));

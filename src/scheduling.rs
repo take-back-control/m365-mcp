@@ -441,6 +441,7 @@ impl M365McpService {
                 "window": {"start": iso(start), "end": iso(end)},
                 "complete": !more,
                 "timesIn": "UTC",
+                "coverage": {"notCovered": "Reminders of to-do tasks (list_tasks)."},
             }),
             reading.as_ref(),
         ))

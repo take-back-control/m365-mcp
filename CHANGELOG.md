@@ -11,6 +11,8 @@ All notable changes to m365-mcp. Format: [Keep a Changelog](https://keepachangel
 - `create_event` and `update_event` set how others see the time with `show_as`: free, tentative, busy, out of office or working elsewhere. Events say it in `showAs`.
 - `create_task` and `update_task` make a task repeat with `recurrence`: daily, weekly, monthly or yearly from its due day, without end or up to a date (`until`). `clear_recurrence` ends it. `list_tasks` and `get_task` show how a task repeats.
 - `create_page` and `append_to_page` write a table in OneNote with `table`.
+- `create_event` invites people who need not come with `optional_attendees`.
+- `create_planner_task` takes a `description`.
 - `get_message` and the mail view show title, time and place of an invitation, a cancellation or an answer (`meeting`). Its `eventId` is what `respond_to_event` takes.
 
 ### Fixed
