@@ -105,7 +105,8 @@ pub struct StatusMessageParams {
     /// Minutes until it lapses, 1 to 10080. Not together with `expires_at`.
     #[schemars(range(min = 1, max = MAX_EXPIRY_MINUTES))]
     pub expires_in_minutes: Option<u32>,
-    /// Local date-time when it lapses (`2026-11-20T18:00`); needs `time_zone`.
+    /// Local date-time when it lapses (`2026-11-20T18:00`); needs `time_zone`. Must lie ahead:
+    /// a time that has passed is accepted, but then nobody sees the message.
     pub expires_at: Option<String>,
     /// IANA or Windows zone of `expires_at`.
     pub time_zone: Option<String>,

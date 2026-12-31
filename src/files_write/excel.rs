@@ -369,7 +369,8 @@ pub struct FunctionParams {
     pub function: String,
     /// The function's named arguments as Microsoft documents them, e.g. `{"rate": 0.004, "nper":
     /// 360, "pv": -300_000}`. Values: text, number, true/false, null, or `{"address":
-    /// "Sheet1!A1:B10"}` for a range of this workbook.
+    /// "Sheet1!A1:B10"}` for a range of this workbook. A list of numbers is a range, as in `sum`
+    /// with `{"values": {"address": "Sheet1!B2:B9"}}`.
     pub arguments: Map<String, Value>,
     /// Handle from `open_workbook_session` for this workbook.
     pub session: Option<String>,
@@ -919,7 +920,14 @@ impl M365McpService {
                 &session.headers,
             )
             .await
-            .map_err(|error| read_error(&error))?;
+            .map_err(|error| match error.status.map(|status| status.as_u16()) {
+                Some(404) => invalid(format!(
+                    "Microsoft Graph found no such workbook, or does not take {function} with \
+                     these arguments. If get_workbook_range can read the workbook, check the \
+                     names of the arguments"
+                )),
+                _ => read_error(&error),
+            })?;
         let mut untrusted = Untrusted::default();
         let value = match answer.get("value") {
             Some(Value::String(text)) => untrusted.text(Some(&json!(text)), "value"),
